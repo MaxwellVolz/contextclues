@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 
 export function claudeDir(): string {
-  return process.env.CONTEXTCLUES_CLAUDE_DIR ?? join(homedir(), ".claude");
+  return process.env.CONTEXTCLUES_CLAUDE_DIR ?? process.env.CLAUDE_DIR ?? join(homedir(), ".claude");
 }
 
 export interface RegistryEntry {

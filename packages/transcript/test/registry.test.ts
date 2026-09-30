@@ -52,6 +52,20 @@ test("claudeDir honours the environment override", () => {
   assert.equal(claudeDir(), claude);
 });
 
+test("CLAUDE_DIR is honoured when CONTEXTCLUES_CLAUDE_DIR is unset, and loses to it otherwise", () => {
+  const previous = process.env.CONTEXTCLUES_CLAUDE_DIR;
+  const generic = join(root, "generic");
+  try {
+    process.env.CLAUDE_DIR = generic;
+    assert.equal(claudeDir(), claude, "the tool-specific override wins");
+    delete process.env.CONTEXTCLUES_CLAUDE_DIR;
+    assert.equal(claudeDir(), generic, "the generic override is the fallback");
+  } finally {
+    delete process.env.CLAUDE_DIR;
+    process.env.CONTEXTCLUES_CLAUDE_DIR = previous;
+  }
+});
+
 test("the registry reports each session's liveness from its pid", () => {
   const entries = readSessionRegistry();
   const byId = new Map(entries.map((e) => [e.sessionId, e]));
