@@ -12,7 +12,7 @@ const claude = join(root, "claude");
 process.env.CONTEXTCLUES_CLAUDE_DIR = claude;
 
 const { claudeDir, findTranscript, listRecentTranscripts, readSessionRegistry } = await import(
-  "../lib/registry.ts"
+  "../dist/index.js"
 );
 
 const sessionsDir = join(claude, "sessions");

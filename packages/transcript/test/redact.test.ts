@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { redact, redactedPreview } from "../lib/redact.ts";
+import { redact, redactedPreview } from "../dist/index.js";
 
 /**
  * Fake credentials, each assembled at runtime from fragments.
