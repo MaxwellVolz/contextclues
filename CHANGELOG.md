@@ -3,6 +3,22 @@
 All notable changes to ContextClues are documented here. This project follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **The transcript parser is now its own package, `contextclues-transcript`,** living in
+  `packages/transcript` of this repository and consumed by the app through an npm workspace
+  link. `parseTranscriptLine`, session discovery (`readSessionRegistry`, `findTranscript`,
+  `listRecentTranscripts`, `claudeDir`), token estimation and secret redaction moved there
+  unchanged, so a second tool can depend on the same parser instead of writing its own. The
+  app's published artifact is unchanged: `next build` bundles the package into the server
+  chunks and the root `files` list is untouched. Publishing order matters, though: the app
+  now declares `contextclues-transcript@0.1.0` as a dependency, so that package must be on
+  npm before the next `contextclues` release.
+- Session discovery accepts `CLAUDE_DIR` as a generic override of `~/.claude`.
+  `CONTEXTCLUES_CLAUDE_DIR` is still checked first and still wins.
+
 ## 0.2.2 — 2026-09-01
 
 ### Fixed
