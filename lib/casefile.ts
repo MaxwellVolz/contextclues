@@ -14,8 +14,7 @@ import type {
   TurnPoint,
 } from "./types.ts";
 import { getDb, type EventRow } from "./db.ts";
-import type { EventExtra } from "./transcript.ts";
-import { contextWindowForModel, formatTokens } from "./estimate.ts";
+import { contextWindowForModel, formatTokens, type EventExtra } from "contextclues-transcript";
 import { computeTrajectory } from "./trajectory.ts";
 import { BUILTIN_TOOLS, readConfiguredSources } from "./toolsource.ts";
 import { deriveClues } from "./clues.ts";

@@ -1,0 +1,54 @@
+{
+  "name": "contextclues-transcript",
+  "version": "0.1.0",
+  "description": "Read-only parser for Claude Code's session registry and transcript JSONL: normalized events, observed token usage, compaction metadata, secret-redacted previews.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "transcript",
+    "jsonl",
+    "parser",
+    "context-window",
+    "tokens"
+  ],
+  "homepage": "https://github.com/MaxwellVolz/contextclues/tree/main/packages/transcript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaxwellVolz/contextclues.git",
+    "directory": "packages/transcript"
+  },
+  "bugs": {
+    "url": "https://github.com/MaxwellVolz/contextclues/issues"
+  },
+  "license": "MIT",
+  "author": "Maxwell Volz",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./estimate": {
+      "types": "./dist/estimate.d.ts",
+      "default": "./dist/estimate.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

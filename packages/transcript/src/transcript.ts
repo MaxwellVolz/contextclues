@@ -2,9 +2,9 @@
 // Field access here is defensive: only fields verified in DISCOVERY.md are relied on,
 // and every unknown shape falls back to a generic, clearly-labeled row.
 
-import type { EvidenceCategory } from "./types.ts";
-import { estimateTokens } from "./estimate.ts";
-import { redactedPreview } from "./redact.ts";
+import type { EvidenceCategory } from "./types.js";
+import { estimateTokens } from "./estimate.js";
+import { redactedPreview } from "./redact.js";
 
 export interface ToolUseRef {
   id: string;

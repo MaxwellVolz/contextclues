@@ -8,14 +8,9 @@
 
 export type Confidence = "observed" | "estimated" | "inferred" | "assumed";
 
-export type EvidenceCategory =
-  | "user_message"
-  | "assistant_message"
-  | "tool_result"
-  | "injected_context"
-  | "summary"
-  | "system_event"
-  | "meta";
+// The parser owns the evidence categories; re-exported so app code keeps one import site.
+import type { EvidenceCategory } from "contextclues-transcript";
+export type { EvidenceCategory };
 
 export type Inclusion = "assumed-included" | "compacted-out" | "not-sent";
 

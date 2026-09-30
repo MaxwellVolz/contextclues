@@ -1,8 +1,9 @@
 import type { Confidence, EvidenceCategory } from "@/lib/types.ts";
 
-// Token formatting lives in lib/estimate.ts — the server renders the same figures
-// into clue and activity strings, so there is one implementation, not two.
-export { formatTokens } from "@/lib/estimate.ts";
+// Token formatting lives in the contextclues-transcript package — the server renders the same figures
+// into clue and activity strings, so there is one implementation, not two. The `/estimate`
+// subpath is browser-safe; the package root pulls in node:fs for session discovery.
+export { formatTokens } from "contextclues-transcript/estimate";
 
 export function relTime(ts: string | number | null): string {
   if (ts == null) return "—";

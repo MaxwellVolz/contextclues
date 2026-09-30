@@ -8,13 +8,13 @@ import { openSync, readSync, fstatSync, closeSync } from "node:fs";
 import { watch, type FSWatcher } from "chokidar";
 import { join } from "node:path";
 import { getDb } from "./db.ts";
-import { parseTranscriptLine } from "./transcript.ts";
 import {
   claudeDir,
   findTranscript,
   listRecentTranscripts,
+  parseTranscriptLine,
   readSessionRegistry,
-} from "./registry.ts";
+} from "contextclues-transcript";
 
 const RECENT_HOURS = 24;
 

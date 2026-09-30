@@ -5,7 +5,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { NormalizedEvent } from "./transcript.ts";
+import type { NormalizedEvent } from "contextclues-transcript";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (

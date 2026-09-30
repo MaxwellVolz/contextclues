@@ -12,7 +12,7 @@ const root = tempDir("db");
 process.env.CONTEXTCLUES_DATA_DIR = join(root, "data");
 
 const { getDb } = await import("../lib/db.ts");
-const { parseTranscriptLine } = await import("../lib/transcript.ts");
+const { parseTranscriptLine } = await import("contextclues-transcript");
 
 const db = getDb();
 

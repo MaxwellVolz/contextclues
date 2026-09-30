@@ -7,7 +7,7 @@
 
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { claudeDir } from "./registry.ts";
+import { claudeDir } from "contextclues-transcript";
 
 /** Core Claude Code built-in tools (Claude Code 2.x). Static list — labeled "assumed" in the UI. */
 export const BUILTIN_TOOLS: Record<string, string> = {

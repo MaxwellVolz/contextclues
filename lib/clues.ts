@@ -4,7 +4,7 @@
 
 import type { Clue, EvidenceItem, Meter, ToolInfo } from "./types.ts";
 import type { ToolUseRow } from "./db.ts";
-import { formatTokens } from "./estimate.ts";
+import { formatTokens } from "contextclues-transcript";
 
 interface ClueInputs {
   meter: Meter;
