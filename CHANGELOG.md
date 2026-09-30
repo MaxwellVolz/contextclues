@@ -5,6 +5,8 @@ All notable changes to ContextClues are documented here. This project follows
 
 ## Unreleased
 
+- contextclues-transcript 0.2.0: `parseRecord`/`parseRecords` expose full record content (prompts, tool inputs, tool results) and `mungeCwd` names the project directory; `parseTranscriptLine` is unchanged.
+
 ### Changed
 
 - **The transcript parser is now its own package, `contextclues-transcript`,** living in

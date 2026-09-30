@@ -29,6 +29,17 @@ crashing the caller.
 
 Nothing here writes. Claude's files are only ever opened for reading.
 
+## Two levels of parsing
+
+- `parseTranscriptLine(line, lineNo)` reduces a record to what the dashboard needs:
+  category, size, a redacted 280-character preview, tool-use references, usage.
+- `parseRecord(line)` / `parseRecords(text)` keep the content: full prompt text,
+  assistant text, `tool_use` inputs, `tool_result` output, and the structured
+  `toolUseResult` (Bash stdout/stderr, Edit/Write `originalFile` and
+  `structuredPatch`, Agent ids). Use this when you need what was said and done,
+  not how much of the context it occupied. `mungeCwd(cwd)` gives the project
+  directory name Claude Code derives from a working directory.
+
 ## Public API
 
 ```ts

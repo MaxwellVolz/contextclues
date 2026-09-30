@@ -19,3 +19,6 @@ export type { WindowInfo } from "./estimate.js";
 export { redact, redactedPreview } from "./redact.js";
 
 export type { EvidenceCategory } from "./types.js";
+
+export { parseRecord, parseRecords, mungeCwd } from "./record.js";
+export type { TranscriptRecord, ContentBlock } from "./record.js";

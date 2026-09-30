@@ -1,6 +1,6 @@
 {
   "name": "contextclues-transcript",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only parser for Claude Code's session registry and transcript JSONL: normalized events, observed token usage, compaction metadata, secret-redacted previews.",
   "keywords": [
     "claude",
