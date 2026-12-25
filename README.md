@@ -56,7 +56,8 @@ contextclues
 ```
 
 The server binds the loopback interface by default, so a dashboard of your transcripts is never
-reachable from the local network.
+reachable from the local network. It answers only to `localhost`, an IP address, or the name
+given with `--host`, so a website cannot reach it by pointing its own domain at your machine.
 
 ### From a clone (for development)
 

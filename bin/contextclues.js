@@ -137,7 +137,7 @@ const child = spawn(
     "-H",
     opts.host,
   ],
-  { stdio: ["inherit", "pipe", "inherit"], env: { ...process.env } }
+  { stdio: ["inherit", "pipe", "inherit"], env: { ...process.env, CONTEXTCLUES_HOST: opts.host } }
 );
 
 let opened = false;
