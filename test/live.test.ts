@@ -1,0 +1,56 @@
+// Session tracking: the registry sync, the startup scan and the file watcher that
+// feed the collector, against an on-disk layout like the CLI's.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { at, tempDir, userLine, writeFile, writeTranscript } from "./helpers.ts";
+
+const root = tempDir("live");
+const claude = join(root, "claude");
+process.env.CONTEXTCLUES_DATA_DIR = join(root, "data");
+process.env.CONTEXTCLUES_CLAUDE_DIR = claude;
+
+const { Collector } = await import("../lib/collector.ts");
+const { getDb } = await import("../lib/db.ts");
+
+// A pid that is certainly alive (us).
+const LIVE_PID = process.pid;
+
+function register(pid: number, sessionId: string, fields: Record<string, unknown> = {}): void {
+  writeFile(
+    join(claude, "sessions", `${pid}.json`),
+    JSON.stringify({ pid, sessionId, cwd: "/proj", kind: "interactive", status: "busy", ...fields }),
+  );
+}
+
+function transcript(sessionId: string, lines: string[], project = "-proj"): string {
+  return writeTranscript(join(claude, "projects", project, `${sessionId}.jsonl`), lines);
+}
+
+test("a session already live at startup is watched, not just polled", async (t) => {
+  register(LIVE_PID, "l-startup");
+  const path = transcript("l-startup", [userLine("a", { uuid: "u1", ts: at(0) })]);
+
+  const collector = new Collector();
+  t.after(async () => {
+    await collector["transcriptWatcher"]?.close();
+    await collector["sessionsWatcher"]?.close();
+  });
+  collector.start();
+  assert.equal(getDb().eventsForSession("l-startup").length, 1, "ingested on start");
+
+  // Let the watcher take its first look at the file, then append.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const updated = new Promise<string>((resolve, reject) => {
+    collector.bus.once("update", resolve);
+    // Well under the 15s registry poll, which would eventually hide a missing watch.
+    setTimeout(() => reject(new Error("no update event")), 8000).unref();
+  });
+  appendFileSync(path, userLine("b", { uuid: "u2", ts: at(1) }) + "\n", "utf8");
+
+  assert.equal(await updated, "l-startup");
+  assert.equal(getDb().eventsForSession("l-startup").length, 2);
+});

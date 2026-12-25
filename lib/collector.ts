@@ -33,6 +33,18 @@ export class Collector {
     this.started = true;
     this.bus.setMaxListeners(100);
 
+    // Must exist before anything is tracked: trackSession adds each path to it once,
+    // so a path tracked without a watcher would never be watched.
+    this.transcriptWatcher = watch([], {
+      ignoreInitial: true,
+      awaitWriteFinish: { stabilityThreshold: 120, pollInterval: 40 },
+      alwaysStat: false,
+    });
+    this.transcriptWatcher.on("change", (path) => {
+      const sessionId = this.sessionByPath.get(path);
+      if (sessionId) this.ingest(sessionId, path);
+    });
+
     this.refreshRegistry();
 
     // Ingest recent transcripts so recently-closed sessions appear as cold cases.
@@ -47,16 +59,6 @@ export class Collector {
       awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
     });
     this.sessionsWatcher.on("all", () => this.refreshRegistry());
-
-    this.transcriptWatcher = watch([], {
-      ignoreInitial: true,
-      awaitWriteFinish: { stabilityThreshold: 120, pollInterval: 40 },
-      alwaysStat: false,
-    });
-    this.transcriptWatcher.on("change", (path) => {
-      const sessionId = this.sessionByPath.get(path);
-      if (sessionId) this.ingest(sessionId, path);
-    });
 
     // Re-check the registry periodically: pid liveness changes leave no fs event behind.
     const timer = setInterval(() => this.refreshRegistry(), 15_000);
