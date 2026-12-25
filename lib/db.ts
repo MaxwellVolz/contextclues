@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS events (
   extra TEXT,
   PRIMARY KEY (session_id, line_no)
 );
-CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
+-- Covered by the primary key; dropped from indexes that still have it.
+DROP INDEX IF EXISTS idx_events_session;
 CREATE TABLE IF NOT EXISTS tool_uses (
   tool_use_id TEXT PRIMARY KEY,
   session_id TEXT, line_no INTEGER, ts TEXT,
