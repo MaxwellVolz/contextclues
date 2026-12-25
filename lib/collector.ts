@@ -69,9 +69,9 @@ export class Collector {
   refreshRegistry(): void {
     const db = getDb();
     const entries = readSessionRegistry();
-    const livePids: number[] = [];
+    const liveIds: string[] = [];
     for (const e of entries) {
-      if (e.alive) livePids.push(e.pid);
+      if (e.alive) liveIds.push(e.sessionId);
       db.upsertSession({
         session_id: e.sessionId,
         cwd: e.cwd,
@@ -89,7 +89,7 @@ export class Collector {
         if (path) this.trackSession(e.sessionId, path);
       }
     }
-    db.markSessionsNotLive(livePids);
+    db.markSessionsNotLive(liveIds);
     // Only notify subscribers when membership/liveness actually changed —
     // otherwise every /api/cases poll would trigger a client refetch loop.
     const signature = entries

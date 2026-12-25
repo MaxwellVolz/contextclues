@@ -30,6 +30,21 @@ function transcript(sessionId: string, lines: string[], project = "-proj"): stri
   return writeTranscript(join(claude, "projects", project, `${sessionId}.jsonl`), lines);
 }
 
+test("a process that moves to a new session leaves only that one live", () => {
+  const collector = new Collector();
+  register(LIVE_PID, "l-before");
+  transcript("l-before", [userLine("a", { uuid: "u1", ts: at(0) })]);
+  collector.refreshRegistry();
+  assert.equal(getDb().getSession("l-before")!.live, 1);
+
+  // The registry has one file per pid, so the new session id replaces the old one.
+  register(LIVE_PID, "l-after");
+  transcript("l-after", [userLine("b", { uuid: "u1", ts: at(1) })]);
+  collector.refreshRegistry();
+  assert.equal(getDb().getSession("l-after")!.live, 1);
+  assert.equal(getDb().getSession("l-before")!.live, 0);
+});
+
 test("a session already live at startup is watched, not just polled", async (t) => {
   register(LIVE_PID, "l-startup");
   const path = transcript("l-startup", [userLine("a", { uuid: "u1", ts: at(0) })]);

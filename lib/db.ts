@@ -185,14 +185,14 @@ class Db {
     this.stmt(`UPDATE sessions SET model = ? WHERE session_id = ?`).run(model, sessionId);
   }
 
-  markSessionsNotLive(livePids: number[]): void {
-    // Any session whose pid is no longer alive gets live=0. The placeholder count
-    // varies with the number of live sessions, so this statement is not cached.
-    const placeholders = livePids.map(() => "?").join(",");
-    const sql = livePids.length
-      ? `UPDATE sessions SET live = 0 WHERE pid IS NULL OR pid NOT IN (${placeholders})`
-      : `UPDATE sessions SET live = 0`;
-    this.db.prepare(sql).run(...livePids);
+  markSessionsNotLive(liveSessionIds: string[]): void {
+    // Any session not in the list gets live=0. Matched by session id, not pid: one process
+    // can move on to a new session, and a pid can be reused. The placeholder count varies
+    // with the number of live sessions, so this statement is not cached.
+    const placeholders = liveSessionIds.map(() => "?").join(",");
+    this.db
+      .prepare(`UPDATE sessions SET live = 0 WHERE session_id NOT IN (${placeholders})`)
+      .run(...liveSessionIds);
   }
 
   getSession(sessionId: string): SessionRow | undefined {

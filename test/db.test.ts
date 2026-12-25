@@ -57,18 +57,19 @@ test("setSessionModel overwrites the recorded model", () => {
   assert.equal(db.getSession("d-model")!.model, "claude-opus-5");
 });
 
-test("markSessionsNotLive clears everything whose pid is gone", () => {
+test("markSessionsNotLive clears everything that is not listed", () => {
   db.upsertSession({ session_id: "d-a", pid: 101, live: 1 });
   db.upsertSession({ session_id: "d-b", pid: 102, live: 1 });
-  db.upsertSession({ session_id: "d-c", pid: null, live: 1 });
+  // Same process as d-a, which has since moved on to that session.
+  db.upsertSession({ session_id: "d-c", pid: 101, live: 1 });
 
-  db.markSessionsNotLive([101]);
+  db.markSessionsNotLive(["d-a"]);
   assert.equal(db.getSession("d-a")!.live, 1, "still running");
   assert.equal(db.getSession("d-b")!.live, 0);
-  assert.equal(db.getSession("d-c")!.live, 0, "a session with no pid cannot be live");
+  assert.equal(db.getSession("d-c")!.live, 0, "sharing a live pid does not make a session live");
 
   db.markSessionsNotLive([]);
-  assert.equal(db.getSession("d-a")!.live, 0, "no live pids means nothing is live");
+  assert.equal(db.getSession("d-a")!.live, 0, "no live sessions means nothing is live");
 });
 
 test("unknown sessions read back as undefined", () => {
