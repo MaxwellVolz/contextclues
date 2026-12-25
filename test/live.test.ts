@@ -16,8 +16,9 @@ process.env.CONTEXTCLUES_CLAUDE_DIR = claude;
 const { Collector } = await import("../lib/collector.ts");
 const { getDb } = await import("../lib/db.ts");
 
-// A pid that is certainly alive (us).
+// A pid that is certainly alive (us) and one that is certainly not.
 const LIVE_PID = process.pid;
+const DEAD_PID = 999_999;
 
 function register(pid: number, sessionId: string, fields: Record<string, unknown> = {}): void {
   writeFile(
@@ -29,6 +30,46 @@ function register(pid: number, sessionId: string, fields: Record<string, unknown
 function transcript(sessionId: string, lines: string[], project = "-proj"): string {
   return writeTranscript(join(claude, "projects", project, `${sessionId}.jsonl`), lines);
 }
+
+test("only a real registry change is announced, or /api/cases would refetch forever", () => {
+  const collector = new Collector();
+  let announced = 0;
+  collector.bus.on("registry", () => announced++);
+
+  register(LIVE_PID, "l-registry", { status: "busy" });
+  collector.refreshRegistry();
+  assert.equal(announced, 1, "a new session");
+  collector.refreshRegistry();
+  collector.refreshRegistry();
+  assert.equal(announced, 1, "nothing changed");
+
+  register(LIVE_PID, "l-registry", { status: "busy", updatedAt: 1_700_000_000_000 });
+  collector.refreshRegistry();
+  assert.equal(announced, 1, "a newer timestamp alone is not a change");
+
+  register(LIVE_PID, "l-registry", { status: "idle" });
+  collector.refreshRegistry();
+  collector.refreshRegistry();
+  assert.equal(announced, 2, "a status change, once");
+});
+
+test("a registry entry whose process is gone is not live", () => {
+  getDb().upsertSession({ session_id: "l-dead", pid: DEAD_PID, live: 1 });
+  register(DEAD_PID, "l-dead");
+  new Collector().refreshRegistry();
+  assert.equal(getDb().getSession("l-dead")!.live, 0);
+});
+
+test("a session known only by id is found on disk and ingested", () => {
+  const collector = new Collector();
+  assert.equal(collector.ensureTracked("l-nowhere"), false, "no transcript, nothing to track");
+  assert.equal(getDb().getSession("l-nowhere"), undefined);
+
+  const path = transcript("l-byid", [userLine("a", { uuid: "u1", ts: at(0) })], "-elsewhere");
+  assert.equal(collector.ensureTracked("l-byid"), true);
+  assert.equal(getDb().getSession("l-byid")!.transcript_path, path);
+  assert.equal(getDb().eventsForSession("l-byid").length, 1);
+});
 
 test("a process that moves to a new session leaves only that one live", () => {
   const collector = new Collector();
