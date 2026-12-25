@@ -156,6 +156,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   let budget: number | null = null;
   const turns: TurnPoint[] = [];
   let sawCompactionSinceLastTurn = false;
+  let lastMessageId: string | undefined;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const ex = extras[i];
@@ -163,12 +164,15 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     const usage = requestUsage(r, ex);
     if (usage) {
       meterUsage = { line: r.line_no, ts: r.ts, u: usage };
+      // Another content block of the request already counted: the later record replaces it.
+      const repeat = ex.messageId != null && ex.messageId === lastMessageId ? turns.pop() : undefined;
+      lastMessageId = ex.messageId;
       turns.push({
         n: turns.length + 1,
         lineNo: r.line_no,
         ts: r.ts,
         contextTokens: totalTokens(usage),
-        afterCompaction: sawCompactionSinceLastTurn,
+        afterCompaction: sawCompactionSinceLastTurn || (repeat?.afterCompaction ?? false),
       });
       sawCompactionSinceLastTurn = false;
     }
@@ -472,6 +476,7 @@ function buildActivity(
     toolUseByLine.set(tu.line_no, arr);
   }
 
+  let lastMessageId: string | undefined;
   for (let i = rows.length - 1; i >= 0 && out.length < ACTIVITY_CAP; i--) {
     const r = rows[i];
     const ex = extras[i];
@@ -481,7 +486,10 @@ function buildActivity(
       out.push({ id, ts: r.ts, kind: "user_prompt", title: "User prompt", detail: r.preview.slice(0, 160), estTokens: r.est_tokens, confidence: "estimated" });
     } else if (r.category === "assistant_message") {
       const usage = requestUsage(r, ex);
-      if (usage) {
+      // One entry per request, on the last of its records (as in the turn series).
+      const repeat = ex.messageId != null && ex.messageId === lastMessageId;
+      if (usage) lastMessageId = ex.messageId;
+      if (usage && !repeat) {
         const total = totalTokens(usage);
         out.push({
           id: `${id}:turn`,

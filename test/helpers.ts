@@ -63,6 +63,8 @@ export interface Usage {
 
 export function assistantLine(
   o: Common & {
+    /** API message id, shared by every record one request is split into. */
+    id?: string;
     text?: string;
     model?: string;
     usage?: Usage;
@@ -80,6 +82,7 @@ export function assistantLine(
     timestamp: o.ts,
     isSidechain: o.isSidechain,
     message: {
+      id: o.id,
       role: "assistant",
       model: o.model,
       content,

@@ -38,6 +38,7 @@ test("parse assistant record with usage and tool_use", () => {
     type: "assistant",
     uuid: "a1",
     message: {
+      id: "msg_1",
       model: "claude-fable-5",
       content: [
         { type: "text", text: "Working on it." },
@@ -54,6 +55,7 @@ test("parse assistant record with usage and tool_use", () => {
   const ev = parseTranscriptLine(line, 3)!;
   assert.equal(ev.category, "assistant_message");
   assert.equal(ev.extra.model, "claude-fable-5");
+  assert.equal(ev.extra.messageId, "msg_1");
   assert.deepEqual(ev.extra.usage, { input: 2, cacheRead: 57885, cacheCreation: 1610, output: 718 });
   assert.equal(ev.toolUses.length, 1);
   assert.equal(ev.toolUses[0].name, "Read");

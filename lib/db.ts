@@ -46,8 +46,9 @@ CREATE TABLE IF NOT EXISTS ingest_state (
  * index is derived data: older versions are emptied and rebuilt from the transcripts.
  *
  *   1  previews and file paths written before the wider redaction rules
+ *   2  assistant rows without the API message id
  */
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 export interface SessionRow {
   session_id: string;

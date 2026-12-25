@@ -70,7 +70,8 @@ import type {
 - `toolUses`: each `tool_use` block in an assistant turn, with the file path pulled out of
   the input when there is one.
 - `extra`: what the record observed directly. `usage` (input, cache read, cache creation,
-  output tokens) and `model` on assistant turns; `compact` (trigger, pre/post token counts,
+  output tokens), `model` and `messageId` on assistant turns (one API request is written as
+  a record per content block, all with the same `messageId` and `usage`); `compact` (trigger, pre/post token counts,
   preserved uuids) on compaction boundaries; `budgetTokensLeft`, `skillNames`,
   `toolsAdded`/`toolsRemoved` on the attachments that carry them.
 

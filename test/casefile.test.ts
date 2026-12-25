@@ -292,6 +292,30 @@ test("trajectory keeps one point per usage-bearing request and marks the compact
   assert.deepEqual(cf.trajectory.turns.map((t) => t.n), [1, 2]);
 });
 
+test("a request written as one record per content block is one turn", () => {
+  const lines: string[] = [compactBoundaryLine({ uuid: "c0", ts: at(0) })];
+  for (let n = 1; n <= 4; n++) {
+    const common = { id: `msg_${n}`, model: "claude-opus-5", usage: { input: 100_000 + n * 1000 } };
+    lines.push(
+      assistantLine({ ...common, uuid: `t${n}`, ts: at(n), text: "thinking aloud" }),
+      assistantLine({ ...common, uuid: `x${n}`, ts: at(n), toolUses: [{ id: `toolu_s${n}a`, name: "Read" }] }),
+      // A fast tool can finish before the request's next block is written.
+      toolResultLine(`toolu_s${n}a`, "ok", { uuid: `r${n}`, ts: at(n) }),
+      assistantLine({ ...common, uuid: `y${n}`, ts: at(n), toolUses: [{ id: `toolu_s${n}b`, name: "Read" }] }),
+    );
+  }
+  ingest("s-split", lines);
+  const cf = buildCaseFile("s-split")!;
+
+  assert.equal(cf.trajectory.totalTurns, 4);
+  assert.deepEqual(cf.trajectory.turns.map((t) => t.n), [1, 2, 3, 4]);
+  assert.deepEqual(cf.trajectory.turns.map((t) => t.afterCompaction), [true, false, false, false]);
+  assert.equal(cf.trajectory.burnRatePerTurn, 1000);
+
+  assert.equal(cf.activity.filter((a) => a.kind === "assistant_reply").length, 4);
+  assert.equal(cf.activity.filter((a) => a.kind === "file_read").length, 8, "every tool call is still listed");
+});
+
 // ---------- tools ----------
 
 test("tool registry ranks observed use above configuration above the static built-in list", () => {

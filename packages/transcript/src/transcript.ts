@@ -29,6 +29,8 @@ export interface CompactObserved {
 
 export interface EventExtra {
   usage?: UsageObserved;
+  /** The API message id. One request is written as a record per content block, all sharing it. */
+  messageId?: string;
   model?: string;
   compact?: CompactObserved;
   attachmentType?: string;
@@ -179,6 +181,8 @@ export function parseTranscriptLine(raw: string, lineNo: number): NormalizedEven
     base.category = "assistant_message";
     const model = asString(message.model);
     if (model) base.extra.model = model;
+    const messageId = asString(message.id);
+    if (messageId) base.extra.messageId = messageId;
     const usage = message.usage as Record<string, unknown> | undefined;
     if (usage && typeof usage === "object") {
       const input = asNumber(usage.input_tokens);
