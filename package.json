@@ -38,6 +38,8 @@
     "bin/",
     ".next/",
     "!.next/cache/",
+    "!.next/trace",
+    "!.next/diagnostics/",
     "next.config.mjs",
     "CHANGELOG.md",
     "LICENSE",
