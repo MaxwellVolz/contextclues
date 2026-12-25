@@ -56,7 +56,8 @@ contextclues
 ```
 
 The server binds the loopback interface by default, so a dashboard of your transcripts is never
-reachable from the local network.
+reachable from the local network. It answers only to `localhost`, an IP address, or the name
+given with `--host`, so a website cannot reach it by pointing its own domain at your machine.
 
 ### From a clone (for development)
 
@@ -130,8 +131,9 @@ are labeled from the CLI's own compaction metadata.
 - Everything stays on your machine. No cloud services, no auth, no telemetry.
 - Likely secrets are redacted **before** previews are stored or rendered: vendor API keys
   (Anthropic, OpenAI, Google, Stripe, AWS, GitHub, GitLab, Slack, npm, HuggingFace), JWTs,
-  bearer headers, private-key blocks, passwords embedded in connection strings, and
-  secret-looking assignments. See `lib/redact.ts`; `test/redact.test.ts` covers each format.
+  bearer and basic auth headers, private-key blocks, passwords embedded in connection strings, and
+  secret-looking assignments. See `packages/transcript/src/redact.ts`;
+  `packages/transcript/test/redact.test.ts` covers each format.
 - ContextClues' own state lives in `~/.contextclues/` — delete it at any time; it rebuilds from
   the transcripts.
 - The server binds `127.0.0.1`, so nothing is exposed to your local network.
@@ -139,10 +141,11 @@ are labeled from the CLI's own compaction metadata.
 ## Project layout
 
 ```
-lib/        registry, transcript parser, collector, SQLite, case-file builder, clue engine, redaction
+packages/transcript/  session registry, transcript parser, redaction, token estimates (contextclues-transcript)
+lib/        collector, SQLite, case-file builder, clue engine, tool sources
 app/        Next.js App Router: dashboard page + /api/cases, /api/case/[id], /api/stream (SSE)
 components/ dashboard panels (meter, composition, evidence, tools, activity, clues)
-test/       node:test suites (135 tests) + shared transcript fixtures
+test/       node:test suites for lib/, the CLI and the Host check + shared transcript fixtures
 DISCOVERY.md  what Claude CLI actually exposes locally (verified, not assumed)
 PLAN.md       implementation plan
 ```

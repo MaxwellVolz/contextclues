@@ -20,6 +20,7 @@ import { BUILTIN_TOOLS, readConfiguredSources } from "./toolsource.ts";
 import { deriveClues } from "./clues.ts";
 
 const EVIDENCE_CAP = 800;
+const ACTIVITY_CAP = 150;
 
 function parseExtra(row: EventRow): EventExtra {
   if (!row.extra) return {};
@@ -28,6 +29,20 @@ function parseExtra(row: EventRow): EventExtra {
   } catch {
     return {};
   }
+}
+
+/**
+ * The usage of a real API request on the main chain, if this row records one. The CLI also
+ * writes "<synthetic>" assistant records (interruptions, API errors) with all-zero usage:
+ * no request was made, so they say nothing about the context.
+ */
+function requestUsage(row: EventRow, ex: EventExtra): EventExtra["usage"] {
+  if (!ex.usage || row.is_sidechain || ex.model?.startsWith("<")) return undefined;
+  return totalTokens(ex.usage) > 0 ? ex.usage : undefined;
+}
+
+function totalTokens(u: NonNullable<EventExtra["usage"]>): number {
+  return u.input + u.cacheRead + u.cacheCreation + u.output;
 }
 
 /** Higher-signal statuses sort (and win merges) first. */
@@ -60,6 +75,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   // ---- compaction boundaries ----
   const compactions: {
     lineNo: number;
+    ts: string | null;
     trigger: string | null;
     preTokens: number | null;
     postTokens: number | null;
@@ -70,6 +86,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     if (c) {
       compactions.push({
         lineNo: r.line_no,
+        ts: r.ts,
         trigger: c.trigger,
         preTokens: c.preTokens,
         postTokens: c.postTokens,
@@ -87,14 +104,16 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     if (row.is_sidechain) {
       return { inclusion: "not-sent", reason: "Subagent sidechain; runs in a separate context window." };
     }
-    if (row.is_compact_summary) {
-      return { inclusion: "assumed-included", reason: "Compaction summary standing in for dropped history." };
-    }
+    // Before the summary check: a summary is written after its own boundary, so one that
+    // precedes the last boundary was itself compacted away.
     if (lastBoundary && row.line_no < lastBoundary.lineNo) {
       if (row.uuid && lastBoundary.preservedUuids.has(row.uuid)) {
         return { inclusion: "assumed-included", reason: "Listed as preserved in the compaction record (observed)." };
       }
       return { inclusion: "compacted-out", reason: `Dropped by the compaction at entry #${lastBoundary.lineNo} (observed).` };
+    }
+    if (row.is_compact_summary) {
+      return { inclusion: "assumed-included", reason: "Compaction summary standing in for dropped history." };
     }
     return {
       inclusion: "assumed-included",
@@ -137,18 +156,23 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   let budget: number | null = null;
   const turns: TurnPoint[] = [];
   let sawCompactionSinceLastTurn = false;
+  let lastMessageId: string | undefined;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const ex = extras[i];
     if (ex.compact) sawCompactionSinceLastTurn = true;
-    if (ex.usage && !r.is_sidechain) {
-      meterUsage = { line: r.line_no, ts: r.ts, u: ex.usage };
+    const usage = requestUsage(r, ex);
+    if (usage) {
+      meterUsage = { line: r.line_no, ts: r.ts, u: usage };
+      // Another content block of the request already counted: the later record replaces it.
+      const repeat = ex.messageId != null && ex.messageId === lastMessageId ? turns.pop() : undefined;
+      lastMessageId = ex.messageId;
       turns.push({
         n: turns.length + 1,
         lineNo: r.line_no,
         ts: r.ts,
-        contextTokens: ex.usage.input + ex.usage.cacheRead + ex.usage.cacheCreation + ex.usage.output,
-        afterCompaction: sawCompactionSinceLastTurn,
+        contextTokens: totalTokens(usage),
+        afterCompaction: sawCompactionSinceLastTurn || (repeat?.afterCompaction ?? false),
       });
       sawCompactionSinceLastTurn = false;
     }
@@ -156,9 +180,13 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   }
   const model = session.model;
   const window = contextWindowForModel(model);
-  const contextTokens = meterUsage
-    ? meterUsage.u.input + meterUsage.u.cacheRead + meterUsage.u.cacheCreation + meterUsage.u.output
-    : null;
+  // A compaction newer than the last request makes that request's total obsolete, and the
+  // boundary records the new one.
+  const compacted =
+    lastBoundary?.postTokens != null && lastBoundary.lineNo > (meterUsage?.line ?? -1)
+      ? { line: lastBoundary.lineNo, ts: lastBoundary.ts, tokens: lastBoundary.postTokens }
+      : null;
+  const contextTokens = compacted?.tokens ?? (meterUsage ? totalTokens(meterUsage.u) : null);
   // If observation contradicts the table, the table is wrong for this model: trust the
   // observation rather than report an impossible >100%.
   let maxTokensConfidence: Confidence = window.maxTokens == null ? "estimated" : "assumed";
@@ -174,12 +202,16 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   if (window.maxTokens == null) {
     notes.push(`Context window unknown for model "${model ?? "unidentified"}" — percentage cannot be computed.`);
   }
-  const sinceLine = meterUsage?.line ?? -1;
+  const sinceLine = compacted?.line ?? meterUsage?.line ?? -1;
   let estSince = 0;
-  for (const e of included) if (e.lineNo > sinceLine) estSince += e.estTokens;
+  for (const e of included) {
+    // The boundary's post-compaction total already covers the summary that follows it.
+    if (compacted && e.category === "summary") continue;
+    if (e.lineNo > sinceLine) estSince += e.estTokens;
+  }
   const meter: Meter = {
     contextTokens,
-    observedAt: meterUsage?.ts ?? null,
+    observedAt: compacted ? compacted.ts : (meterUsage?.ts ?? null),
     maxTokens: window.maxTokens,
     maxTokensConfidence,
     pct:
@@ -187,7 +219,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
         ? Math.min(100, (contextTokens / window.maxTokens) * 100)
         : null,
     model,
-    usageBreakdown: meterUsage
+    usageBreakdown: meterUsage && !compacted
       ? {
           input: meterUsage.u.input,
           cacheRead: meterUsage.u.cacheRead,
@@ -197,7 +229,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
       : null,
     estTokensSinceObserved: estSince,
     budgetTokensLeft: budget,
-    confidence: meterUsage ? "observed" : "estimated",
+    confidence: contextTokens != null ? "observed" : "estimated",
   };
 
   // ---- composition ----
@@ -429,6 +461,7 @@ function buildToolRegistry(
   return { tools, configNotes: cfg.configNotes };
 }
 
+/** The newest ACTIVITY_CAP entries, newest first. Walks backwards so it can stop there. */
 function buildActivity(
   sessionId: string,
   rows: EventRow[],
@@ -443,26 +476,21 @@ function buildActivity(
     toolUseByLine.set(tu.line_no, arr);
   }
 
-  rows.forEach((r, i) => {
+  let lastMessageId: string | undefined;
+  for (let i = rows.length - 1; i >= 0 && out.length < ACTIVITY_CAP; i--) {
+    const r = rows[i];
     const ex = extras[i];
     const id = `${sessionId}:${r.line_no}`;
-    if (r.is_sidechain) return;
+    if (r.is_sidechain) continue;
     if (r.category === "user_message") {
       out.push({ id, ts: r.ts, kind: "user_prompt", title: "User prompt", detail: r.preview.slice(0, 160), estTokens: r.est_tokens, confidence: "estimated" });
     } else if (r.category === "assistant_message") {
-      for (const tu of toolUseByLine.get(r.line_no) ?? []) {
-        out.push({
-          id: `${id}:${tu.tool_use_id}`,
-          ts: r.ts,
-          kind: tu.name === "Read" ? "file_read" : "tool_call",
-          title: tu.name === "Read" ? `Read ${tu.file_path ?? "file"}` : `${tu.name} invoked`,
-          detail: tu.input_preview,
-          estTokens: null,
-          confidence: "observed",
-        });
-      }
-      if (ex.usage) {
-        const total = ex.usage.input + ex.usage.cacheRead + ex.usage.cacheCreation + ex.usage.output;
+      const usage = requestUsage(r, ex);
+      // One entry per request, on the last of its records (as in the turn series).
+      const repeat = ex.messageId != null && ex.messageId === lastMessageId;
+      if (usage) lastMessageId = ex.messageId;
+      if (usage && !repeat) {
+        const total = totalTokens(usage);
         out.push({
           id: `${id}:turn`,
           ts: r.ts,
@@ -470,6 +498,17 @@ function buildActivity(
           title: `Assistant turn — context at ${formatTokens(total)} tokens`,
           detail: r.preview.slice(0, 120),
           estTokens: total,
+          confidence: "observed",
+        });
+      }
+      for (const tu of (toolUseByLine.get(r.line_no) ?? []).reverse()) {
+        out.push({
+          id: `${id}:${tu.tool_use_id}`,
+          ts: r.ts,
+          kind: tu.name === "Read" ? "file_read" : "tool_call",
+          title: tu.name === "Read" ? `Read ${tu.file_path ?? "file"}` : `${tu.name} invoked`,
+          detail: tu.input_preview,
+          estTokens: null,
           confidence: "observed",
         });
       }
@@ -532,7 +571,8 @@ function buildActivity(
         confidence: "estimated",
       });
     }
-  });
+  }
 
-  return out.reverse().slice(0, 150);
+  // One row can add several entries, so the last one may overshoot.
+  return out.slice(0, ACTIVITY_CAP);
 }

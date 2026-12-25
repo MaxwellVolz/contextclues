@@ -30,6 +30,7 @@ const SECRETS: Record<string, string> = {
   "github fine-grained pat": "github_pat_" + "11ABCDEFG0abcdefghijklmnop",
   "gitlab pat": "glpat-" + "AbCdEfGhIjKlMnOpQrSt",
   "slack token": "xoxb-" + "123456789012-abcdefghijklmnop",
+  "slack app token": "xapp-" + "1-A0123456789-abcdefghijklmnop",
   "npm token": "npm_" + "AbCdEfGhIjKlMnOpQrStUvWxYz01234567",
   "huggingface token": "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh",
   "jwt": "eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
@@ -53,12 +54,24 @@ test("credentials inside connection strings are removed but the shape survives",
     "mongodb+srv://user:" + "P4ssw0rd123" + "@cluster.mongodb.net",
     "https://user:" + "s3cr3tpassword" + "@api.example.com/v1",
     "redis://default:" + "verySecretValue" + "@cache.internal:6379",
+    "redis://:" + "verySecretValue" + "@cache.internal:6379",
   ]) {
     const out = redact(url);
     assert.match(out, /\[REDACTED:url-credential\]/, url);
     assert.ok(!/hunter2|P4ssw0rd|s3cr3t|verySecret/.test(out), `password survived: ${out}`);
     assert.ok(out.includes("@"), "the host is still legible");
   }
+});
+
+test("a long dotted run costs linear time and does not hide a URL behind it", () => {
+  const run = "abc.def-".repeat(25_000); // 200k characters; quadratic took over 10s
+  const started = performance.now();
+  assert.equal(redact(run), run);
+  assert.ok(performance.now() - started < 2000, "redaction must not stall ingest");
+
+  const password = "hunter2supersecret";
+  assert.ok(!redact(`${run}postgres://u:${password}@h/db`).includes(password));
+  assert.ok(!redact(`${"a".repeat(100)}postgres://u:${password}@h/db`).includes(password));
 });
 
 test("a URL without credentials is left alone", () => {
@@ -79,6 +92,39 @@ test("secret-looking assignments keep their name and lose their value", () => {
   assert.ok(!json.includes("abcdef123456789"));
 });
 
+test("quoted JSON keys are recognized, at any depth of string escaping", () => {
+  for (const [name, value] of [
+    ["OPENAI_API_KEY", "abcdef1234567890"],
+    ["DB_PASSWORD", "hunter2hunter2"],
+    ["aws_secret_access_key", "wJalrXUtnFEMIbPxRfiCY"],
+    ["password", "hunter2hunter2"],
+    ["client_secret", "hunter2hunter2"],
+  ]) {
+    let text = JSON.stringify({ [name]: value }, null, 1);
+    for (let depth = 0; depth < 3; depth++) {
+      const out = redact(text);
+      assert.match(out, /\[REDACTED:/, `depth ${depth}: ${out}`);
+      assert.ok(!out.includes(value), `value survived at depth ${depth}: ${out}`);
+      // What a file's content looks like inside a tool input.
+      text = JSON.stringify({ content: text });
+    }
+  }
+});
+
+test("basic auth headers lose their credentials in every common spelling", () => {
+  const value = "dXNlcjpo" + "dW50ZXIy";
+  for (const text of [
+    `Authorization: Basic ${value}`,
+    `{"Authorization": "Basic ${value}"}`,
+    JSON.stringify({ command: `curl -H "Authorization: Basic ${value}" https://x` }),
+    `headers['Authorization'] = 'Basic ${value}'`,
+  ]) {
+    const out = redact(text);
+    assert.ok(!out.includes(value), out);
+    assert.match(out, /Basic \[REDACTED:basic-auth\]/);
+  }
+});
+
 test("ordinary prose and commands are not mangled", () => {
   for (const clean of [
     "just ordinary text with no secrets, PATH=/usr/bin",
@@ -87,6 +133,8 @@ test("ordinary prose and commands are not mangled", () => {
     "keyboard = mechanical",
     "git commit -m 'fix the parser'",
     "const token = parse(input)",
+    "a basic understanding of authorization: basic",
+    '{"name": "contextclues", "keywords": ["claude"]}',
   ]) {
     assert.equal(redact(clean), clean, `over-redacted: ${clean}`);
   }

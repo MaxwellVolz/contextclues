@@ -45,15 +45,15 @@ Nothing here writes. Claude's files are only ever opened for reading.
 ```ts
 import {
   // transcript lines
-  parseTranscriptLine,
+  parseTranscriptLine, parseRecord, parseRecords,
   // session discovery
-  claudeDir, readSessionRegistry, findTranscript, listRecentTranscripts,
+  claudeDir, readSessionRegistry, findTranscript, listRecentTranscripts, mungeCwd,
   // helpers
   estimateTokens, contextWindowForModel, formatTokens, redact, redactedPreview,
 } from "contextclues-transcript";
 
 import type {
-  NormalizedEvent, EventExtra, ToolUseRef, UsageObserved, CompactObserved,
+  TranscriptRecord, ContentBlock, NormalizedEvent, EventExtra, ToolUseRef, UsageObserved, CompactObserved,
   EvidenceCategory, RegistryEntry, RecentTranscript, WindowInfo,
 } from "contextclues-transcript";
 ```
@@ -70,14 +70,15 @@ import type {
 - `toolUses`: each `tool_use` block in an assistant turn, with the file path pulled out of
   the input when there is one.
 - `extra`: what the record observed directly. `usage` (input, cache read, cache creation,
-  output tokens) and `model` on assistant turns; `compact` (trigger, pre/post token counts,
+  output tokens), `model` and `messageId` on assistant turns (one API request is written as
+  a record per content block, all with the same `messageId` and `usage`); `compact` (trigger, pre/post token counts,
   preserved uuids) on compaction boundaries; `budgetTokensLeft`, `skillNames`,
   `toolsAdded`/`toolsRemoved` on the attachments that carry them.
 
 **`readSessionRegistry()`** lists every `sessions/<pid>.json`, with `alive` set from a
 signal-0 liveness check on the pid. **`findTranscript(sessionId)`** locates the transcript
 by filename across every project directory, so the CLI's path-munging scheme is never
-reimplemented. **`listRecentTranscripts(hours = 24)`** returns transcripts modified within
+reimplemented; if several match, the most recently modified wins. **`listRecentTranscripts(hours = 24)`** returns transcripts modified within
 the window, newest first.
 
 **`estimateTokens(chars)`** is the chars/4 heuristic. **`contextWindowForModel(id)`** maps a

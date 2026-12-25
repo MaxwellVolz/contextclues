@@ -15,9 +15,9 @@ Next server as a lazily-initialized singleton — no second daemon to manage.
 .mcp.json, plugins, skills ─┘
 ```
 
-- `lib/registry.ts` — enumerate live sessions (`sessions/<pid>.json` + pid liveness) and recent
+- `packages/transcript/src/registry.ts` — enumerate live sessions (`sessions/<pid>.json` + pid liveness) and recent
   transcripts; resolve `sessionId → *.jsonl` by glob, never by re-implementing path munging.
-- `lib/transcript.ts` — incremental JSONL parser (byte-offset tail). Normalizes each line into an
+- `packages/transcript/src/transcript.ts` — incremental JSONL parser (byte-offset tail). Normalizes each line into an
   `EvidenceRow`: category, est. tokens (chars/4), tool linkage, redacted preview, inclusion status.
 - `lib/toolsource.ts` — tool registry: built-ins (static list, labeled assumed), transcript
   observations (`tool_use`, `deferred_tools_delta`, `skill_listing`), MCP config, plugins, skills.
@@ -25,7 +25,7 @@ Next server as a lazily-initialized singleton — no second daemon to manage.
   activity timeline, clues.
 - `lib/clues.ts` — rule engine (large evidence, duplicate file loads, compaction, unused tools,
   window pressure, stale heavy evidence).
-- `lib/redact.ts` — secret patterns scrubbed before anything is stored or rendered.
+- `packages/transcript/src/redact.ts` — secret patterns scrubbed before anything is stored or rendered.
 - `lib/db.ts` — schema: `sessions`, `events` (PK `session_id, line_no`), `ingest_state`.
 - `app/api/cases` (list), `app/api/case/[id]` (full case file), `app/api/stream` (SSE).
 - UI: one dashboard page — CasePicker, ContextMeter, Composition, CluesPanel, EvidenceExplorer,

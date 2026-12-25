@@ -89,6 +89,18 @@ test("a file that shrank was rewritten, so the session is re-ingested from scrat
   assert.equal(getDb().getIngestState("c-truncate")!.line_no, 1);
 });
 
+test("a session whose transcript moved to another file is re-ingested from that file", () => {
+  const s = session("c-moved");
+  writeTranscript(s.path, [1, 2, 3, 4].map((n) => userLine("old", { uuid: `o${n}`, ts: at(n) })));
+  s.ingest();
+
+  const moved = join(root, "transcripts", "elsewhere", "c-moved.jsonl");
+  writeTranscript(moved, [userLine("new", { uuid: "n1", ts: at(9) })]);
+  new Collector().ingest("c-moved", moved);
+
+  assert.deepEqual(getDb().eventsForSession("c-moved").map((r) => r.uuid), ["n1"]);
+});
+
 test("a tool result is linked back to the call that produced it", () => {
   const s = session("c-link");
   writeTranscript(s.path, [
@@ -147,6 +159,16 @@ test("the model id is captured from assistant records", () => {
   assert.equal(getDb().getSession("c-model")!.model, "claude-sonnet-5");
 });
 
+test("a subagent's model is not taken for the session's", () => {
+  const s = session("c-model-side");
+  writeTranscript(s.path, [
+    assistantLine({ uuid: "a1", ts: at(0), text: "hi", model: "claude-opus-5", usage: { input: 1 } }),
+    assistantLine({ uuid: "a2", ts: at(1), text: "sub", model: "claude-haiku-4-5", isSidechain: true, usage: { input: 1 } }),
+  ]);
+  s.ingest();
+  assert.equal(getDb().getSession("c-model-side")!.model, "claude-opus-5");
+});
+
 test("blank and malformed lines are skipped without derailing the rest", () => {
   const s = session("c-junk");
   writeFileSync(
@@ -161,6 +183,43 @@ test("blank and malformed lines are skipped without derailing the rest", () => {
   assert.deepEqual(rows.map((r) => r.uuid), ["u1", "u2"]);
   // Blank lines are not numbered; the malformed one is, so the good lines are 1 and 3.
   assert.deepEqual(rows.map((r) => r.line_no), [1, 3]);
+});
+
+test("a failure mid-batch leaves neither rows nor an advanced offset", () => {
+  const s = session("c-atomic");
+  writeTranscript(s.path, [1, 2, 3].map((n) => userLine(`m${n}`, { uuid: `u${n}`, ts: at(n) })));
+
+  const db = getDb();
+  const updates: string[] = [];
+  const collector = new Collector();
+  collector.bus.on("update", (id: string) => updates.push(id));
+  const insertEvent = db.insertEvent;
+  db.insertEvent = function (id, e) {
+    if (e.lineNo === 3) throw new Error("disk full");
+    insertEvent.call(db, id, e);
+  };
+  try {
+    assert.throws(() => collector.ingest("c-atomic", s.path), /disk full/);
+  } finally {
+    db.insertEvent = insertEvent;
+  }
+  assert.equal(db.eventsForSession("c-atomic").length, 0);
+  assert.equal(db.getIngestState("c-atomic"), undefined);
+  assert.deepEqual(updates, [], "nothing is announced");
+
+  // The next attempt starts over and succeeds.
+  collector.ingest("c-atomic", s.path);
+  assert.equal(db.eventsForSession("c-atomic").length, 3);
+  assert.deepEqual(updates, ["c-atomic"]);
+});
+
+test("a transcript emptied in place clears its rows", () => {
+  const s = session("c-emptied");
+  writeTranscript(s.path, [userLine("a", { uuid: "u1", ts: at(0) })]);
+  s.ingest();
+  writeTranscript(s.path, []);
+  s.ingest();
+  assert.equal(getDb().eventsForSession("c-emptied").length, 0);
 });
 
 test("a missing transcript file is tolerated", () => {

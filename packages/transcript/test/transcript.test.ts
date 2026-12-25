@@ -9,10 +9,12 @@ test("parse user prompt record", () => {
     type: "user",
     uuid: "u1",
     timestamp: "2026-08-24T18:00:00.000Z",
+    cwd: "/proj",
     message: { role: "user", content: "Build me a dashboard" },
   });
   const ev = parseTranscriptLine(line, 1)!;
   assert.equal(ev.category, "user_message");
+  assert.equal(ev.cwd, "/proj");
   assert.equal(ev.chars, "Build me a dashboard".length);
   assert.ok(ev.estTokens > 0);
 });
@@ -38,6 +40,7 @@ test("parse assistant record with usage and tool_use", () => {
     type: "assistant",
     uuid: "a1",
     message: {
+      id: "msg_1",
       model: "claude-fable-5",
       content: [
         { type: "text", text: "Working on it." },
@@ -54,6 +57,7 @@ test("parse assistant record with usage and tool_use", () => {
   const ev = parseTranscriptLine(line, 3)!;
   assert.equal(ev.category, "assistant_message");
   assert.equal(ev.extra.model, "claude-fable-5");
+  assert.equal(ev.extra.messageId, "msg_1");
   assert.deepEqual(ev.extra.usage, { input: 2, cacheRead: 57885, cacheCreation: 1610, output: 718 });
   assert.equal(ev.toolUses.length, 1);
   assert.equal(ev.toolUses[0].name, "Read");
@@ -222,6 +226,17 @@ test("a tool call's file path is found under any of the known input keys", () =>
     });
     assert.equal(parseTranscriptLine(line, 1)!.toolUses[0].filePath, expected, JSON.stringify(input));
   }
+});
+
+test("credentials in a fetched URL do not survive in the file path", () => {
+  const url = "https://u:" + "hunter2pass" + "@h/x?api_key=" + "abcdef123456";
+  const line = JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "t1", name: "WebFetch", input: { url } }] },
+  });
+  const { filePath } = parseTranscriptLine(line, 1)!.toolUses[0];
+  assert.ok(filePath!.startsWith("https://u:"), "the URL is still recognizable");
+  assert.ok(!/hunter2pass|abcdef123456/.test(filePath!), filePath!);
 });
 
 test("image blocks are counted as a placeholder, not as zero", () => {

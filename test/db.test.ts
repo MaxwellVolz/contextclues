@@ -57,18 +57,19 @@ test("setSessionModel overwrites the recorded model", () => {
   assert.equal(db.getSession("d-model")!.model, "claude-opus-5");
 });
 
-test("markSessionsNotLive clears everything whose pid is gone", () => {
+test("markSessionsNotLive clears everything that is not listed", () => {
   db.upsertSession({ session_id: "d-a", pid: 101, live: 1 });
   db.upsertSession({ session_id: "d-b", pid: 102, live: 1 });
-  db.upsertSession({ session_id: "d-c", pid: null, live: 1 });
+  // Same process as d-a, which has since moved on to that session.
+  db.upsertSession({ session_id: "d-c", pid: 101, live: 1 });
 
-  db.markSessionsNotLive([101]);
+  db.markSessionsNotLive(["d-a"]);
   assert.equal(db.getSession("d-a")!.live, 1, "still running");
   assert.equal(db.getSession("d-b")!.live, 0);
-  assert.equal(db.getSession("d-c")!.live, 0, "a session with no pid cannot be live");
+  assert.equal(db.getSession("d-c")!.live, 0, "sharing a live pid does not make a session live");
 
   db.markSessionsNotLive([]);
-  assert.equal(db.getSession("d-a")!.live, 0, "no live pids means nothing is live");
+  assert.equal(db.getSession("d-a")!.live, 0, "no live sessions means nothing is live");
 });
 
 test("unknown sessions read back as undefined", () => {
@@ -80,9 +81,10 @@ test("unknown sessions read back as undefined", () => {
 });
 
 test("sessions list live-first, then by recency", () => {
-  db.upsertSession({ session_id: "d-l1", live: 1, updated_at: 1000 });
-  db.upsertSession({ session_id: "d-l2", live: 1, updated_at: 5000 });
-  db.upsertSession({ session_id: "d-dead", live: 0, updated_at: 9000 });
+  db.upsertSession({ session_id: "d-l1", live: 1, updated_at: 1000, transcript_path: "/t/1" });
+  db.upsertSession({ session_id: "d-l2", live: 1, updated_at: 5000, transcript_path: "/t/2" });
+  db.upsertSession({ session_id: "d-dead", live: 0, updated_at: 9000, transcript_path: "/t/3" });
+  db.upsertSession({ session_id: "d-pathless", live: 1, updated_at: 9999 });
 
   const listed = db.listSessions(100).map((s) => s.session_id);
   assert.ok(listed.indexOf("d-l2") < listed.indexOf("d-l1"), "newer live session first");
@@ -91,6 +93,7 @@ test("sessions list live-first, then by recency", () => {
     "a live session outranks a more recent dead one",
   );
   assert.equal(db.listSessions(1).length, 1, "the limit is applied");
+  assert.ok(!listed.includes("d-pathless"), "nothing to show without a transcript");
 });
 
 test("re-inserting a line updates its content but keeps the resolved tool name", () => {

@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS events (
   extra TEXT,
   PRIMARY KEY (session_id, line_no)
 );
-CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
+-- Covered by the primary key; dropped from indexes that still have it.
+DROP INDEX IF EXISTS idx_events_session;
 CREATE TABLE IF NOT EXISTS tool_uses (
   tool_use_id TEXT PRIMARY KEY,
   session_id TEXT, line_no INTEGER, ts TEXT,
@@ -40,6 +41,16 @@ CREATE TABLE IF NOT EXISTS ingest_state (
   transcript_path TEXT, byte_offset INTEGER, line_no INTEGER
 );
 `;
+
+/**
+ * Bump when a parser change means already-indexed rows are wrong or incomplete. The
+ * index is derived data: older versions are emptied and rebuilt from the transcripts.
+ *
+ *   1  previews and file paths written before the wider redaction rules
+ *   2  assistant rows without the API message id
+ *   3  sessions known only from a transcript, without its cwd or last activity
+ */
+const INDEX_VERSION = 3;
 
 export interface SessionRow {
   session_id: string;
@@ -107,8 +118,31 @@ class Db {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.db = new DatabaseSync(join(dataDir, "contextclues.db"));
+    // Wait for a second ContextClues on the same index rather than fail on its lock.
+    this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    this.discardStaleIndex();
+  }
+
+  /** Empty an index written by an older parser, so its transcripts are read again. */
+  private discardStaleIndex(): void {
+    const { user_version } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (user_version >= INDEX_VERSION) return;
+    // The old rows can hold unredacted secrets: overwrite them on disk rather than
+    // leaving them in free pages, and clear them out of the write-ahead log too.
+    this.db.exec(`
+      PRAGMA secure_delete = ON;
+      BEGIN IMMEDIATE;
+      DELETE FROM events;
+      DELETE FROM tool_uses;
+      DELETE FROM ingest_state;
+      UPDATE sessions SET model = NULL;
+      PRAGMA user_version = ${INDEX_VERSION};
+      COMMIT;
+      PRAGMA secure_delete = OFF;
+      PRAGMA wal_checkpoint(TRUNCATE);
+    `);
   }
 
   private stmt(sql: string): StatementSync {
@@ -118,6 +152,22 @@ class Db {
       this.statements.set(sql, s);
     }
     return s;
+  }
+
+  /** Run `fn` as one transaction: all of its writes land, or none do. Does not nest. */
+  transaction(fn: () => void): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      fn();
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // SQLite already rolled back by itself; report the original error
+      }
+      throw err;
+    }
   }
 
   upsertSession(s: Partial<SessionRow> & { session_id: string }): void {
@@ -156,14 +206,25 @@ class Db {
     this.stmt(`UPDATE sessions SET model = ? WHERE session_id = ?`).run(model, sessionId);
   }
 
-  markSessionsNotLive(livePids: number[]): void {
-    // Any session whose pid is no longer alive gets live=0. The placeholder count
-    // varies with the number of live sessions, so this statement is not cached.
-    const placeholders = livePids.map(() => "?").join(",");
-    const sql = livePids.length
-      ? `UPDATE sessions SET live = 0 WHERE pid IS NULL OR pid NOT IN (${placeholders})`
-      : `UPDATE sessions SET live = 0`;
-    this.db.prepare(sql).run(...livePids);
+  /**
+   * What the transcript itself says about a session, for one the registry no longer (or
+   * never) lists. A cwd the registry supplied is kept.
+   */
+  noteTranscriptActivity(sessionId: string, cwd: string | null, updatedAt: number): void {
+    this.stmt(
+      `UPDATE sessions SET cwd = COALESCE(cwd, ?), updated_at = MAX(COALESCE(updated_at, 0), ?)
+       WHERE session_id = ?`,
+    ).run(cwd, updatedAt, sessionId);
+  }
+
+  markSessionsNotLive(liveSessionIds: string[]): void {
+    // Any session not in the list gets live=0. Matched by session id, not pid: one process
+    // can move on to a new session, and a pid can be reused. The placeholder count varies
+    // with the number of live sessions, so this statement is not cached.
+    const placeholders = liveSessionIds.map(() => "?").join(",");
+    this.db
+      .prepare(`UPDATE sessions SET live = 0 WHERE session_id NOT IN (${placeholders})`)
+      .run(...liveSessionIds);
   }
 
   getSession(sessionId: string): SessionRow | undefined {
@@ -172,9 +233,11 @@ class Db {
       | undefined;
   }
 
+  /** Sessions with a transcript to show; the limit must not be spent on the others. */
   listSessions(limit = 30): SessionRow[] {
     return this.stmt(
-      `SELECT * FROM sessions ORDER BY live DESC, updated_at DESC LIMIT ?`,
+      `SELECT * FROM sessions WHERE transcript_path IS NOT NULL
+       ORDER BY live DESC, updated_at DESC LIMIT ?`,
     ).all(limit) as unknown as SessionRow[];
   }
 

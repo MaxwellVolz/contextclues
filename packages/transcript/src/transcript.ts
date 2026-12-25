@@ -4,7 +4,7 @@
 
 import type { EvidenceCategory } from "./types.js";
 import { estimateTokens } from "./estimate.js";
-import { redactedPreview } from "./redact.js";
+import { redact, redactedPreview } from "./redact.js";
 
 export interface ToolUseRef {
   id: string;
@@ -29,6 +29,8 @@ export interface CompactObserved {
 
 export interface EventExtra {
   usage?: UsageObserved;
+  /** The API message id. One request is written as a record per content block, all sharing it. */
+  messageId?: string;
   model?: string;
   compact?: CompactObserved;
   attachmentType?: string;
@@ -42,6 +44,7 @@ export interface NormalizedEvent {
   lineNo: number;
   uuid: string | null;
   ts: string | null;
+  cwd: string | null;
   type: string;
   subtype: string | null;
   category: EvidenceCategory;
@@ -82,7 +85,8 @@ function extractFilePath(input: Record<string, unknown> | undefined): string | n
   if (!input) return null;
   for (const key of ["file_path", "filePath", "path", "notebook_path", "url"]) {
     const v = input[key];
-    if (typeof v === "string" && v.length > 0) return v;
+    // Stored and shown like a preview, and a URL can carry credentials.
+    if (typeof v === "string" && v.length > 0) return redact(v);
   }
   return null;
 }
@@ -118,6 +122,7 @@ export function parseTranscriptLine(raw: string, lineNo: number): NormalizedEven
     lineNo,
     uuid: asString(rec.uuid),
     ts: asString(rec.timestamp),
+    cwd: asString(rec.cwd),
     type,
     subtype: asString(rec.subtype),
     category: "meta",
@@ -178,6 +183,8 @@ export function parseTranscriptLine(raw: string, lineNo: number): NormalizedEven
     base.category = "assistant_message";
     const model = asString(message.model);
     if (model) base.extra.model = model;
+    const messageId = asString(message.id);
+    if (messageId) base.extra.messageId = messageId;
     const usage = message.usage as Record<string, unknown> | undefined;
     if (usage && typeof usage === "object") {
       const input = asNumber(usage.input_tokens);

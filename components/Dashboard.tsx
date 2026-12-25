@@ -42,13 +42,14 @@ export default function Dashboard() {
       const data = (await res.json()) as { cases: CaseListItem[] };
       setCases(data.cases);
       // Auto-detect once: prefer a live interactive session with the most recent
-      // activity. Re-run only if the current selection disappeared, so the view
-      // doesn't flap between busy sessions.
-      const currentStillExists = data.cases.some((c) => c.sessionId === selectedRef.current);
-      if (!userPickedRef.current && data.cases.length > 0 && (!selectedRef.current || !currentStillExists)) {
+      // activity. Re-run only if the current selection disappeared or closed, so the
+      // view doesn't flap between busy sessions. A closed one is only left for a live one.
+      const currentCase = data.cases.find((c) => c.sessionId === selectedRef.current);
+      if (!userPickedRef.current && !currentCase?.live) {
         const best =
           data.cases.find((c) => c.live && c.kind === "interactive") ??
           data.cases.find((c) => c.live) ??
+          currentCase ??
           data.cases[0];
         if (best) setSelected(best.sessionId);
       }

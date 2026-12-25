@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -151,6 +152,46 @@ test("observed usage above the table's window overrides the table instead of rep
   assert.ok(cf.notes.some((n) => /evidently has a larger one/.test(n)));
 });
 
+test("a synthetic record mid-session is not a request and does not disturb the meter", () => {
+  const turn = (n: number, tokens: number) =>
+    assistantLine({ uuid: `a${n}`, ts: at(n), text: "ok", model: "claude-opus-5", usage: { input: tokens } });
+  ingest("s-synthetic", [
+    turn(1, 400_000),
+    turn(2, 401_000),
+    turn(3, 402_000),
+    assistantLine({ uuid: "x1", ts: at(4), text: "interrupted", model: "<synthetic>", usage: { input: 0 } }),
+  ]);
+  const paused = buildCaseFile("s-synthetic")!;
+  assert.equal(paused.meter.contextTokens, 402_000);
+  assert.equal(paused.meter.model, "claude-opus-5");
+  assert.equal(paused.meter.maxTokens, 1_000_000);
+  assert.ok(!paused.activity.some((a) => /context at 0 tokens/.test(a.title)));
+
+  appendFileSync(join(root, "transcripts", "s-synthetic.jsonl"), turn(5, 403_000) + "\n");
+  new Collector().ingest("s-synthetic", join(root, "transcripts", "s-synthetic.jsonl"));
+  const resumed = buildCaseFile("s-synthetic")!;
+  assert.equal(resumed.trajectory.totalTurns, 4);
+  assert.equal(resumed.trajectory.burnRatePerTurn, 1000, "no 0-to-full jump counted as growth");
+});
+
+test("right after a compaction the meter shows the compacted size, not the old one", () => {
+  ingest("s-just-compacted", [
+    assistantLine({ uuid: "a1", ts: at(0), text: "big", model: "claude-opus-5", usage: { input: 900_000 } }),
+    compactBoundaryLine({ uuid: "c1", ts: at(1), preTokens: 900_000, postTokens: 40_000 }),
+    compactSummaryLine("s".repeat(4000), { uuid: "s1", ts: at(2) }),
+    userLine("next", { uuid: "u1", ts: at(3) }),
+  ]);
+  const cf = buildCaseFile("s-just-compacted")!;
+  assert.equal(cf.meter.contextTokens, 40_000);
+  assert.equal(cf.meter.pct, 4);
+  assert.equal(cf.meter.observedAt, at(1));
+  assert.equal(cf.meter.confidence, "observed");
+  assert.equal(cf.meter.usageBreakdown, null, "the old request's breakdown no longer applies");
+  assert.equal(cf.meter.estTokensSinceObserved, 1, "only the new prompt; the summary is in the 40k");
+  assert.ok(!cf.clues.some((c) => /% full/.test(c.title)), "no pressure warning");
+  assert.ok(cf.composition.find((c) => c.key === "overhead")!.estTokens < 40_000);
+});
+
 // ---------- inclusion ----------
 
 test("inclusion: preserved, dropped, summary, meta and sidechain each get their own verdict", () => {
@@ -175,6 +216,23 @@ test("inclusion: preserved, dropped, summary, meta and sidechain each get their 
 
   assert.equal(byUuid.get("a3")!.inclusion, "not-sent");
   assert.match(byUuid.get("a3")!.inclusionReason, /sidechain/i);
+});
+
+test("only the latest compaction's summary is still in context", () => {
+  ingest("s-twice", [
+    userLine("start", { uuid: "u1", ts: at(0) }),
+    compactBoundaryLine({ uuid: "c1", ts: at(1) }),
+    compactSummaryLine("x".repeat(40_000), { uuid: "s1", ts: at(2) }),
+    userLine("more", { uuid: "u2", ts: at(3) }),
+    compactBoundaryLine({ uuid: "c2", ts: at(4) }),
+    compactSummaryLine("y".repeat(40_000), { uuid: "s2", ts: at(5) }),
+  ]);
+  const cf = buildCaseFile("s-twice")!;
+  const byUuid = new Map(cf.evidence.map((e) => [e.uuid, e]));
+  assert.equal(byUuid.get("s1")!.inclusion, "compacted-out");
+  assert.equal(byUuid.get("s2")!.inclusion, "assumed-included");
+  const slice = cf.composition.find((c) => c.key === "summary")!;
+  assert.deepEqual([slice.count, slice.estTokens], [1, 10_000]);
 });
 
 // ---------- composition ----------
@@ -232,6 +290,30 @@ test("trajectory keeps one point per usage-bearing request and marks the compact
   assert.equal(cf.trajectory.turns[0].afterCompaction, false);
   assert.equal(cf.trajectory.turns[1].afterCompaction, true, "a2 follows the boundary");
   assert.deepEqual(cf.trajectory.turns.map((t) => t.n), [1, 2]);
+});
+
+test("a request written as one record per content block is one turn", () => {
+  const lines: string[] = [compactBoundaryLine({ uuid: "c0", ts: at(0) })];
+  for (let n = 1; n <= 4; n++) {
+    const common = { id: `msg_${n}`, model: "claude-opus-5", usage: { input: 100_000 + n * 1000 } };
+    lines.push(
+      assistantLine({ ...common, uuid: `t${n}`, ts: at(n), text: "thinking aloud" }),
+      assistantLine({ ...common, uuid: `x${n}`, ts: at(n), toolUses: [{ id: `toolu_s${n}a`, name: "Read" }] }),
+      // A fast tool can finish before the request's next block is written.
+      toolResultLine(`toolu_s${n}a`, "ok", { uuid: `r${n}`, ts: at(n) }),
+      assistantLine({ ...common, uuid: `y${n}`, ts: at(n), toolUses: [{ id: `toolu_s${n}b`, name: "Read" }] }),
+    );
+  }
+  ingest("s-split", lines);
+  const cf = buildCaseFile("s-split")!;
+
+  assert.equal(cf.trajectory.totalTurns, 4);
+  assert.deepEqual(cf.trajectory.turns.map((t) => t.n), [1, 2, 3, 4]);
+  assert.deepEqual(cf.trajectory.turns.map((t) => t.afterCompaction), [true, false, false, false]);
+  assert.equal(cf.trajectory.burnRatePerTurn, 1000);
+
+  assert.equal(cf.activity.filter((a) => a.kind === "assistant_reply").length, 4);
+  assert.equal(cf.activity.filter((a) => a.kind === "file_read").length, 8, "every tool call is still listed");
 });
 
 // ---------- tools ----------
@@ -305,6 +387,37 @@ test("activity is newest-first and separates file reads, tool calls and compacti
 
   const times = cf.activity.filter((a) => a.ts).map((a) => Date.parse(a.ts!));
   assert.deepEqual([...times].sort((a, b) => b - a), times, "newest first");
+});
+
+test("activity order within a turn, and the cap at the newest 150", () => {
+  const lines = [
+    userLine("go", { uuid: "u0", ts: at(0) }),
+    assistantLine({
+      uuid: "a1",
+      ts: at(1),
+      text: "two calls",
+      model: "claude-opus-5",
+      usage: { input: 100 },
+      toolUses: [
+        { id: "toolu_o1", name: "Read", input: { file_path: "/a.ts" } },
+        { id: "toolu_o2", name: "Bash", input: { command: "ls" } },
+      ],
+    }),
+  ];
+  ingest("s-order", lines);
+  assert.deepEqual(
+    buildCaseFile("s-order")!.activity.map((a) => a.id.slice("s-order:".length)),
+    ["2:turn", "2:toolu_o2", "2:toolu_o1", "1"],
+    "newest first: the turn total, then its calls from last to first",
+  );
+
+  // 149 newer prompts leave room for exactly one entry of the turn.
+  for (let i = 0; i < 149; i++) lines.push(userLine(`msg ${i}`, { uuid: `m${i}`, ts: at(2 + i) }));
+  ingest("s-order-cap", lines.map((l) => l.replaceAll("toolu_o", "toolu_c")));
+  const ids = buildCaseFile("s-order-cap")!.activity.map((a) => a.id.slice("s-order-cap:".length));
+  assert.equal(ids.length, 150);
+  assert.equal(ids[0], "151");
+  assert.equal(ids.at(-1), "2:turn");
 });
 
 // ---------- evidence cap ----------
