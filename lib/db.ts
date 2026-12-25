@@ -117,6 +117,8 @@ class Db {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true });
     this.db = new DatabaseSync(join(dataDir, "contextclues.db"));
+    // Wait for a second ContextClues on the same index rather than fail on its lock.
+    this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
     this.discardStaleIndex();
@@ -149,6 +151,22 @@ class Db {
       this.statements.set(sql, s);
     }
     return s;
+  }
+
+  /** Run `fn` as one transaction: all of its writes land, or none do. Does not nest. */
+  transaction(fn: () => void): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      fn();
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // SQLite already rolled back by itself; report the original error
+      }
+      throw err;
+    }
   }
 
   upsertSession(s: Partial<SessionRow> & { session_id: string }): void {

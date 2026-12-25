@@ -185,6 +185,43 @@ test("blank and malformed lines are skipped without derailing the rest", () => {
   assert.deepEqual(rows.map((r) => r.line_no), [1, 3]);
 });
 
+test("a failure mid-batch leaves neither rows nor an advanced offset", () => {
+  const s = session("c-atomic");
+  writeTranscript(s.path, [1, 2, 3].map((n) => userLine(`m${n}`, { uuid: `u${n}`, ts: at(n) })));
+
+  const db = getDb();
+  const updates: string[] = [];
+  const collector = new Collector();
+  collector.bus.on("update", (id: string) => updates.push(id));
+  const insertEvent = db.insertEvent;
+  db.insertEvent = function (id, e) {
+    if (e.lineNo === 3) throw new Error("disk full");
+    insertEvent.call(db, id, e);
+  };
+  try {
+    assert.throws(() => collector.ingest("c-atomic", s.path), /disk full/);
+  } finally {
+    db.insertEvent = insertEvent;
+  }
+  assert.equal(db.eventsForSession("c-atomic").length, 0);
+  assert.equal(db.getIngestState("c-atomic"), undefined);
+  assert.deepEqual(updates, [], "nothing is announced");
+
+  // The next attempt starts over and succeeds.
+  collector.ingest("c-atomic", s.path);
+  assert.equal(db.eventsForSession("c-atomic").length, 3);
+  assert.deepEqual(updates, ["c-atomic"]);
+});
+
+test("a transcript emptied in place clears its rows", () => {
+  const s = session("c-emptied");
+  writeTranscript(s.path, [userLine("a", { uuid: "u1", ts: at(0) })]);
+  s.ingest();
+  writeTranscript(s.path, []);
+  s.ingest();
+  assert.equal(getDb().eventsForSession("c-emptied").length, 0);
+});
+
 test("a missing transcript file is tolerated", () => {
   const s = session("c-missing");
   assert.doesNotThrow(() => s.ingest());

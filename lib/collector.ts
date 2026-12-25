@@ -149,60 +149,65 @@ export class Collector {
       }
       try {
         const { size, mtimeMs } = fstatSync(fd);
-        if (state && (state.transcript_path !== path || size < offset)) {
-          // Another file, or truncated/rewritten (shouldn't happen for append-only logs) —
-          // re-ingest from scratch, so the old rows don't mix with the new ones.
-          db.resetSession(sessionId);
+        // Another file, or truncated/rewritten (shouldn't happen for append-only logs) —
+        // re-ingest from scratch, so the old rows don't mix with the new ones.
+        const reset = state != null && (state.transcript_path !== path || size < offset);
+        if (reset) {
           offset = 0;
           lineNo = 0;
         }
-        if (size === offset) return;
+        if (size === offset && !reset) return;
 
         const buf = Buffer.alloc(size - offset);
         readSync(fd, buf, 0, buf.length, offset);
         const text = buf.toString("utf8");
         const lastNewline = text.lastIndexOf("\n");
-        if (lastNewline < 0) return; // no complete line yet
-        const complete = text.slice(0, lastNewline);
+        if (lastNewline < 0 && !reset) return; // no complete line yet
+        const complete = text.slice(0, lastNewline + 1);
         // Only advance the offset past complete lines; a partially-flushed line is re-read next time.
-        offset += Buffer.byteLength(text.slice(0, lastNewline + 1), "utf8");
+        offset += Buffer.byteLength(complete, "utf8");
 
         let sawUpdate = false;
-        let cwd: string | null = null;
-        for (const line of complete.split("\n")) {
-          if (!line.trim()) continue;
-          lineNo += 1;
-          const ev = parseTranscriptLine(line, lineNo);
-          if (!ev) continue;
-          db.insertEvent(sessionId, ev);
-          sawUpdate = true;
-          cwd ??= ev.cwd;
+        // One transaction per batch: much cheaper than a commit per statement, and the
+        // stored offset can never disagree with the rows.
+        db.transaction(() => {
+          if (reset) db.resetSession(sessionId);
+          let cwd: string | null = null;
+          for (const line of complete.split("\n")) {
+            if (!line.trim()) continue;
+            lineNo += 1;
+            const ev = parseTranscriptLine(line, lineNo);
+            if (!ev) continue;
+            db.insertEvent(sessionId, ev);
+            sawUpdate = true;
+            cwd ??= ev.cwd;
 
-          for (const tu of ev.toolUses) {
-            db.upsertToolUse({
-              toolUseId: tu.id,
-              sessionId,
-              lineNo: ev.lineNo,
-              ts: ev.ts,
-              name: tu.name,
-              filePath: tu.filePath,
-              inputPreview: tu.inputPreview,
-            });
-          }
-          if (ev.toolUseId) {
-            const tu = db.getToolUse(ev.toolUseId);
-            if (tu) {
-              db.setToolUseResult(ev.toolUseId, ev.chars, ev.lineNo);
-              db.setEventToolInfo(sessionId, ev.lineNo, tu.name, tu.file_path);
+            for (const tu of ev.toolUses) {
+              db.upsertToolUse({
+                toolUseId: tu.id,
+                sessionId,
+                lineNo: ev.lineNo,
+                ts: ev.ts,
+                name: tu.name,
+                filePath: tu.filePath,
+                inputPreview: tu.inputPreview,
+              });
+            }
+            if (ev.toolUseId) {
+              const tu = db.getToolUse(ev.toolUseId);
+              if (tu) {
+                db.setToolUseResult(ev.toolUseId, ev.chars, ev.lineNo);
+                db.setEventToolInfo(sessionId, ev.lineNo, tu.name, tu.file_path);
+              }
+            }
+            // Subagents can run on another model, and "<synthetic>" is not a model at all.
+            if (ev.extra.model && !ev.isSidechain && !ev.extra.model.startsWith("<")) {
+              db.setSessionModel(sessionId, ev.extra.model);
             }
           }
-          // Subagents can run on another model, and "<synthetic>" is not a model at all.
-          if (ev.extra.model && !ev.isSidechain && !ev.extra.model.startsWith("<")) {
-            db.setSessionModel(sessionId, ev.extra.model);
-          }
-        }
-        db.noteTranscriptActivity(sessionId, cwd, Math.round(mtimeMs));
-        db.setIngestState(sessionId, path, offset, lineNo);
+          db.noteTranscriptActivity(sessionId, cwd, Math.round(mtimeMs));
+          db.setIngestState(sessionId, path, offset, lineNo);
+        });
         if (sawUpdate) this.bus.emit("update", sessionId);
       } finally {
         closeSync(fd);
