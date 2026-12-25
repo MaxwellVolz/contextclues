@@ -200,6 +200,23 @@ test("inclusion: preserved, dropped, summary, meta and sidechain each get their 
   assert.match(byUuid.get("a3")!.inclusionReason, /sidechain/i);
 });
 
+test("only the latest compaction's summary is still in context", () => {
+  ingest("s-twice", [
+    userLine("start", { uuid: "u1", ts: at(0) }),
+    compactBoundaryLine({ uuid: "c1", ts: at(1) }),
+    compactSummaryLine("x".repeat(40_000), { uuid: "s1", ts: at(2) }),
+    userLine("more", { uuid: "u2", ts: at(3) }),
+    compactBoundaryLine({ uuid: "c2", ts: at(4) }),
+    compactSummaryLine("y".repeat(40_000), { uuid: "s2", ts: at(5) }),
+  ]);
+  const cf = buildCaseFile("s-twice")!;
+  const byUuid = new Map(cf.evidence.map((e) => [e.uuid, e]));
+  assert.equal(byUuid.get("s1")!.inclusion, "compacted-out");
+  assert.equal(byUuid.get("s2")!.inclusion, "assumed-included");
+  const slice = cf.composition.find((c) => c.key === "summary")!;
+  assert.deepEqual([slice.count, slice.estTokens], [1, 10_000]);
+});
+
 // ---------- composition ----------
 
 test("composition aggregates included evidence and infers the unaccounted remainder", () => {

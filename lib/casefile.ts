@@ -101,14 +101,16 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     if (row.is_sidechain) {
       return { inclusion: "not-sent", reason: "Subagent sidechain; runs in a separate context window." };
     }
-    if (row.is_compact_summary) {
-      return { inclusion: "assumed-included", reason: "Compaction summary standing in for dropped history." };
-    }
+    // Before the summary check: a summary is written after its own boundary, so one that
+    // precedes the last boundary was itself compacted away.
     if (lastBoundary && row.line_no < lastBoundary.lineNo) {
       if (row.uuid && lastBoundary.preservedUuids.has(row.uuid)) {
         return { inclusion: "assumed-included", reason: "Listed as preserved in the compaction record (observed)." };
       }
       return { inclusion: "compacted-out", reason: `Dropped by the compaction at entry #${lastBoundary.lineNo} (observed).` };
+    }
+    if (row.is_compact_summary) {
+      return { inclusion: "assumed-included", reason: "Compaction summary standing in for dropped history." };
     }
     return {
       inclusion: "assumed-included",
