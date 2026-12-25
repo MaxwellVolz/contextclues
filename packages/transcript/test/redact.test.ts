@@ -63,6 +63,17 @@ test("credentials inside connection strings are removed but the shape survives",
   }
 });
 
+test("a long dotted run costs linear time and does not hide a URL behind it", () => {
+  const run = "abc.def-".repeat(25_000); // 200k characters; quadratic took over 10s
+  const started = performance.now();
+  assert.equal(redact(run), run);
+  assert.ok(performance.now() - started < 2000, "redaction must not stall ingest");
+
+  const password = "hunter2supersecret";
+  assert.ok(!redact(`${run}postgres://u:${password}@h/db`).includes(password));
+  assert.ok(!redact(`${"a".repeat(100)}postgres://u:${password}@h/db`).includes(password));
+});
+
 test("a URL without credentials is left alone", () => {
   const url = "https://github.com/MaxwellVolz/contextclues/issues/1";
   assert.equal(redact(url), url);
