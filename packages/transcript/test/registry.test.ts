@@ -107,6 +107,14 @@ test("transcripts are found by session id across project directories", () => {
   assert.equal(findTranscript("no-such-session"), null);
 });
 
+test("of several transcripts for one session, the most recently modified is found", () => {
+  const now = Date.now() / 1000;
+  for (const [dir, age] of [["-dup-a", 600], ["-dup-b", 10], ["-dup-c", 300]] as const) {
+    utimesSync(writeFile(join(projectsDir, dir, "dup-session.jsonl"), ""), now, now - age);
+  }
+  assert.ok(findTranscript("dup-session")!.endsWith("-dup-b/dup-session.jsonl"));
+});
+
 test("recent transcripts are filtered by mtime and returned newest first", () => {
   const recentA = writeFile(join(projectsDir, "-p1", "recent-a.jsonl"), "a");
   const recentB = writeFile(join(projectsDir, "-p1", "recent-b.jsonl"), "b");

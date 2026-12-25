@@ -5,7 +5,7 @@
 //   We locate transcripts by searching for the sessionId filename rather than
 //   re-implementing the CLI's path-munging algorithm.
 
-import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
@@ -71,7 +71,10 @@ export function readSessionRegistry(): RegistryEntry[] {
   return entries;
 }
 
-/** Locate a transcript by sessionId without assuming the directory-munging scheme. */
+/**
+ * Locate a transcript by sessionId without assuming the directory-munging scheme. When
+ * several project directories have one, the most recently modified is returned.
+ */
 export function findTranscript(sessionId: string): string | null {
   const projects = join(claudeDir(), "projects");
   let dirs: string[] = [];
@@ -80,11 +83,21 @@ export function findTranscript(sessionId: string): string | null {
   } catch {
     return null;
   }
+  let newest: string | null = null;
+  let newestMtime = -Infinity;
   for (const d of dirs) {
     const candidate = join(projects, d, `${sessionId}.jsonl`);
-    if (existsSync(candidate)) return candidate;
+    try {
+      const { mtimeMs } = statSync(candidate);
+      if (mtimeMs > newestMtime) {
+        newest = candidate;
+        newestMtime = mtimeMs;
+      }
+    } catch {
+      // not in this directory
+    }
   }
-  return null;
+  return newest;
 }
 
 export interface RecentTranscript {

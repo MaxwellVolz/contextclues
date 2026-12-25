@@ -17,6 +17,7 @@ import {
 } from "contextclues-transcript";
 
 const RECENT_HOURS = 24;
+const RECENT_LIMIT = 15;
 
 export class Collector {
   bus = new EventEmitter();
@@ -48,7 +49,13 @@ export class Collector {
     this.refreshRegistry();
 
     // Ingest recent transcripts so recently-closed sessions appear as cold cases.
-    for (const t of listRecentTranscripts(RECENT_HOURS).slice(0, 15)) {
+    // Newest first, so of two files for one session (it can be resumed from another
+    // directory) the current one wins, as in findTranscript.
+    const seen = new Set<string>();
+    for (const t of listRecentTranscripts(RECENT_HOURS)) {
+      if (seen.size === RECENT_LIMIT) break;
+      if (seen.has(t.sessionId)) continue;
+      seen.add(t.sessionId);
       this.trackSession(t.sessionId, t.path);
     }
 
@@ -131,8 +138,8 @@ export class Collector {
     try {
       const db = getDb();
       const state = db.getIngestState(sessionId);
-      let offset = state && state.transcript_path === path ? state.byte_offset : 0;
-      let lineNo = state && state.transcript_path === path ? state.line_no : 0;
+      let offset = state?.byte_offset ?? 0;
+      let lineNo = state?.line_no ?? 0;
 
       let fd: number;
       try {
@@ -142,8 +149,9 @@ export class Collector {
       }
       try {
         const { size, mtimeMs } = fstatSync(fd);
-        if (size < offset) {
-          // Truncated/rewritten (shouldn't happen for append-only logs) — re-ingest from scratch.
+        if (state && (state.transcript_path !== path || size < offset)) {
+          // Another file, or truncated/rewritten (shouldn't happen for append-only logs) —
+          // re-ingest from scratch, so the old rows don't mix with the new ones.
           db.resetSession(sessionId);
           offset = 0;
           lineNo = 0;

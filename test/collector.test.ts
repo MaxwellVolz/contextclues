@@ -89,6 +89,18 @@ test("a file that shrank was rewritten, so the session is re-ingested from scrat
   assert.equal(getDb().getIngestState("c-truncate")!.line_no, 1);
 });
 
+test("a session whose transcript moved to another file is re-ingested from that file", () => {
+  const s = session("c-moved");
+  writeTranscript(s.path, [1, 2, 3, 4].map((n) => userLine("old", { uuid: `o${n}`, ts: at(n) })));
+  s.ingest();
+
+  const moved = join(root, "transcripts", "elsewhere", "c-moved.jsonl");
+  writeTranscript(moved, [userLine("new", { uuid: "n1", ts: at(9) })]);
+  new Collector().ingest("c-moved", moved);
+
+  assert.deepEqual(getDb().eventsForSession("c-moved").map((r) => r.uuid), ["n1"]);
+});
+
 test("a tool result is linked back to the call that produced it", () => {
   const s = session("c-link");
   writeTranscript(s.path, [

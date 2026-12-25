@@ -78,7 +78,7 @@ import type {
 **`readSessionRegistry()`** lists every `sessions/<pid>.json`, with `alive` set from a
 signal-0 liveness check on the pid. **`findTranscript(sessionId)`** locates the transcript
 by filename across every project directory, so the CLI's path-munging scheme is never
-reimplemented. **`listRecentTranscripts(hours = 24)`** returns transcripts modified within
+reimplemented; if several match, the most recently modified wins. **`listRecentTranscripts(hours = 24)`** returns transcripts modified within
 the window, newest first.
 
 **`estimateTokens(chars)`** is the chars/4 heuristic. **`contextWindowForModel(id)`** maps a
