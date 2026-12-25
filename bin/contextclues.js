@@ -155,12 +155,19 @@ function openBrowser(target) {
     : process.platform === "win32" ? "cmd"
     : "xdg-open";
   const args = process.platform === "win32" ? ["/c", "start", "", target] : [target];
+  // Opening a browser is a convenience, never a reason to fail the run. A missing opener
+  // (common on servers and in containers) is reported by the event, not by a throw.
   try {
-    spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+    const opener = spawn(cmd, args, { stdio: "ignore", detached: true });
+    opener.on("error", () => {});
+    opener.unref();
   } catch {
-    // Opening a browser is a convenience, never a reason to fail the run.
+    // see above
   }
 }
+
+// However this process ends, the server must not outlive it and hold the port.
+process.on("exit", () => child.kill());
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
