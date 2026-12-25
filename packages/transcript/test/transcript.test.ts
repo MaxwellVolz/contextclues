@@ -224,6 +224,17 @@ test("a tool call's file path is found under any of the known input keys", () =>
   }
 });
 
+test("credentials in a fetched URL do not survive in the file path", () => {
+  const url = "https://u:" + "hunter2pass" + "@h/x?api_key=" + "abcdef123456";
+  const line = JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "t1", name: "WebFetch", input: { url } }] },
+  });
+  const { filePath } = parseTranscriptLine(line, 1)!.toolUses[0];
+  assert.ok(filePath!.startsWith("https://u:"), "the URL is still recognizable");
+  assert.ok(!/hunter2pass|abcdef123456/.test(filePath!), filePath!);
+});
+
 test("image blocks are counted as a placeholder, not as zero", () => {
   const line = JSON.stringify({
     type: "user",

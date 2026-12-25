@@ -4,7 +4,7 @@
 
 import type { EvidenceCategory } from "./types.js";
 import { estimateTokens } from "./estimate.js";
-import { redactedPreview } from "./redact.js";
+import { redact, redactedPreview } from "./redact.js";
 
 export interface ToolUseRef {
   id: string;
@@ -82,7 +82,8 @@ function extractFilePath(input: Record<string, unknown> | undefined): string | n
   if (!input) return null;
   for (const key of ["file_path", "filePath", "path", "notebook_path", "url"]) {
     const v = input[key];
-    if (typeof v === "string" && v.length > 0) return v;
+    // Stored and shown like a preview, and a URL can carry credentials.
+    if (typeof v === "string" && v.length > 0) return redact(v);
   }
   return null;
 }

@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS ingest_state (
 );
 `;
 
+/**
+ * Bump when a parser change means already-indexed rows are wrong or incomplete. The
+ * index is derived data: older versions are emptied and rebuilt from the transcripts.
+ *
+ *   1  previews and file paths written before the wider redaction rules
+ */
+const INDEX_VERSION = 1;
+
 export interface SessionRow {
   session_id: string;
   cwd: string | null;
@@ -109,6 +117,27 @@ class Db {
     this.db = new DatabaseSync(join(dataDir, "contextclues.db"));
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    this.discardStaleIndex();
+  }
+
+  /** Empty an index written by an older parser, so its transcripts are read again. */
+  private discardStaleIndex(): void {
+    const { user_version } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (user_version >= INDEX_VERSION) return;
+    // The old rows can hold unredacted secrets: overwrite them on disk rather than
+    // leaving them in free pages, and clear them out of the write-ahead log too.
+    this.db.exec(`
+      PRAGMA secure_delete = ON;
+      BEGIN IMMEDIATE;
+      DELETE FROM events;
+      DELETE FROM tool_uses;
+      DELETE FROM ingest_state;
+      UPDATE sessions SET model = NULL;
+      PRAGMA user_version = ${INDEX_VERSION};
+      COMMIT;
+      PRAGMA secure_delete = OFF;
+      PRAGMA wal_checkpoint(TRUNCATE);
+    `);
   }
 
   private stmt(sql: string): StatementSync {
