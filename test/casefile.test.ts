@@ -174,6 +174,24 @@ test("a synthetic record mid-session is not a request and does not disturb the m
   assert.equal(resumed.trajectory.burnRatePerTurn, 1000, "no 0-to-full jump counted as growth");
 });
 
+test("right after a compaction the meter shows the compacted size, not the old one", () => {
+  ingest("s-just-compacted", [
+    assistantLine({ uuid: "a1", ts: at(0), text: "big", model: "claude-opus-5", usage: { input: 900_000 } }),
+    compactBoundaryLine({ uuid: "c1", ts: at(1), preTokens: 900_000, postTokens: 40_000 }),
+    compactSummaryLine("s".repeat(4000), { uuid: "s1", ts: at(2) }),
+    userLine("next", { uuid: "u1", ts: at(3) }),
+  ]);
+  const cf = buildCaseFile("s-just-compacted")!;
+  assert.equal(cf.meter.contextTokens, 40_000);
+  assert.equal(cf.meter.pct, 4);
+  assert.equal(cf.meter.observedAt, at(1));
+  assert.equal(cf.meter.confidence, "observed");
+  assert.equal(cf.meter.usageBreakdown, null, "the old request's breakdown no longer applies");
+  assert.equal(cf.meter.estTokensSinceObserved, 1, "only the new prompt; the summary is in the 40k");
+  assert.ok(!cf.clues.some((c) => /% full/.test(c.title)), "no pressure warning");
+  assert.ok(cf.composition.find((c) => c.key === "overhead")!.estTokens < 40_000);
+});
+
 // ---------- inclusion ----------
 
 test("inclusion: preserved, dropped, summary, meta and sidechain each get their own verdict", () => {

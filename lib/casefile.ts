@@ -74,6 +74,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   // ---- compaction boundaries ----
   const compactions: {
     lineNo: number;
+    ts: string | null;
     trigger: string | null;
     preTokens: number | null;
     postTokens: number | null;
@@ -84,6 +85,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     if (c) {
       compactions.push({
         lineNo: r.line_no,
+        ts: r.ts,
         trigger: c.trigger,
         preTokens: c.preTokens,
         postTokens: c.postTokens,
@@ -173,7 +175,13 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   }
   const model = session.model;
   const window = contextWindowForModel(model);
-  const contextTokens = meterUsage ? totalTokens(meterUsage.u) : null;
+  // A compaction newer than the last request makes that request's total obsolete, and the
+  // boundary records the new one.
+  const compacted =
+    lastBoundary?.postTokens != null && lastBoundary.lineNo > (meterUsage?.line ?? -1)
+      ? { line: lastBoundary.lineNo, ts: lastBoundary.ts, tokens: lastBoundary.postTokens }
+      : null;
+  const contextTokens = compacted?.tokens ?? (meterUsage ? totalTokens(meterUsage.u) : null);
   // If observation contradicts the table, the table is wrong for this model: trust the
   // observation rather than report an impossible >100%.
   let maxTokensConfidence: Confidence = window.maxTokens == null ? "estimated" : "assumed";
@@ -189,12 +197,16 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   if (window.maxTokens == null) {
     notes.push(`Context window unknown for model "${model ?? "unidentified"}" — percentage cannot be computed.`);
   }
-  const sinceLine = meterUsage?.line ?? -1;
+  const sinceLine = compacted?.line ?? meterUsage?.line ?? -1;
   let estSince = 0;
-  for (const e of included) if (e.lineNo > sinceLine) estSince += e.estTokens;
+  for (const e of included) {
+    // The boundary's post-compaction total already covers the summary that follows it.
+    if (compacted && e.category === "summary") continue;
+    if (e.lineNo > sinceLine) estSince += e.estTokens;
+  }
   const meter: Meter = {
     contextTokens,
-    observedAt: meterUsage?.ts ?? null,
+    observedAt: compacted ? compacted.ts : (meterUsage?.ts ?? null),
     maxTokens: window.maxTokens,
     maxTokensConfidence,
     pct:
@@ -202,7 +214,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
         ? Math.min(100, (contextTokens / window.maxTokens) * 100)
         : null,
     model,
-    usageBreakdown: meterUsage
+    usageBreakdown: meterUsage && !compacted
       ? {
           input: meterUsage.u.input,
           cacheRead: meterUsage.u.cacheRead,
@@ -212,7 +224,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
       : null,
     estTokensSinceObserved: estSince,
     budgetTokensLeft: budget,
-    confidence: meterUsage ? "observed" : "estimated",
+    confidence: contextTokens != null ? "observed" : "estimated",
   };
 
   // ---- composition ----
