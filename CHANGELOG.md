@@ -15,9 +15,8 @@ All notable changes to ContextClues are documented here. This project follows
   `listRecentTranscripts`, `claudeDir`), token estimation and secret redaction moved there
   unchanged, so a second tool can depend on the same parser instead of writing its own. The
   app's published artifact is unchanged: `next build` bundles the package into the server
-  chunks and the root `files` list is untouched. Publishing order matters, though: the app
-  now declares `contextclues-transcript@0.1.0` as a dependency, so that package must be on
-  npm before the next `contextclues` release.
+  chunks and the root `files` list is untouched. It is therefore only a development dependency
+  of the app, and does not have to be on npm for a `contextclues` release.
 - Session discovery accepts `CLAUDE_DIR` as a generic override of `~/.claude`.
   `CONTEXTCLUES_CLAUDE_DIR` is still checked first and still wins.
 
