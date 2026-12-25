@@ -45,15 +45,15 @@ Nothing here writes. Claude's files are only ever opened for reading.
 ```ts
 import {
   // transcript lines
-  parseTranscriptLine,
+  parseTranscriptLine, parseRecord, parseRecords,
   // session discovery
-  claudeDir, readSessionRegistry, findTranscript, listRecentTranscripts,
+  claudeDir, readSessionRegistry, findTranscript, listRecentTranscripts, mungeCwd,
   // helpers
   estimateTokens, contextWindowForModel, formatTokens, redact, redactedPreview,
 } from "contextclues-transcript";
 
 import type {
-  NormalizedEvent, EventExtra, ToolUseRef, UsageObserved, CompactObserved,
+  TranscriptRecord, ContentBlock, NormalizedEvent, EventExtra, ToolUseRef, UsageObserved, CompactObserved,
   EvidenceCategory, RegistryEntry, RecentTranscript, WindowInfo,
 } from "contextclues-transcript";
 ```

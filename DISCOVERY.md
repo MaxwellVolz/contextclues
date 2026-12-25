@@ -46,7 +46,8 @@ counts, so entry sizes use a `chars/4` heuristic and are always labeled *estimat
 infer it as `first turn's observed usage − estimate of the first user message + injected context`.
 
 **Assumed:** the maximum context window. No local file exposes it (`autoCompactWindowsCache` was
-absent). We map model id → window size (default 200k, `[1m]` models → 1M) and label it *assumed*.
+absent). We map known model ids → window size (1M for the current family and `[1m]` ids, 200k for
+Haiku 4.5) and label it *assumed*; for any other model the window is reported as unknown.
 
 **Not available, and not claimed:** Claude's hidden reasoning, server-side truncation decisions,
 or exact per-message context membership between compactions. The UI labels membership as
@@ -58,7 +59,7 @@ or exact per-message context membership between compactions. The UI labels membe
    incrementally with a file watcher. Zero configuration changes, works with any running session.
 2. **Hooks were considered and deferred.** Claude Code supports hooks (`settings.json → hooks`),
    which would give push-style events — but installing one **modifies user configuration**, which
-   this project's constraints forbid doing automatically. The README documents an optional
-   hook the user may add themselves in a later iteration; the MVP does not require it.
+   this project's constraints forbid doing automatically. ContextClues works
+   without any hook.
 3. **No writes, ever**: all Claude files are opened read-only; ContextClues state lives in its own
    SQLite database under `~/.contextclues/`.
