@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -149,6 +150,28 @@ test("observed usage above the table's window overrides the table instead of rep
   assert.equal(cf.meter.maxTokensConfidence, "inferred");
   assert.ok(cf.meter.pct! < 100);
   assert.ok(cf.notes.some((n) => /evidently has a larger one/.test(n)));
+});
+
+test("a synthetic record mid-session is not a request and does not disturb the meter", () => {
+  const turn = (n: number, tokens: number) =>
+    assistantLine({ uuid: `a${n}`, ts: at(n), text: "ok", model: "claude-opus-5", usage: { input: tokens } });
+  ingest("s-synthetic", [
+    turn(1, 400_000),
+    turn(2, 401_000),
+    turn(3, 402_000),
+    assistantLine({ uuid: "x1", ts: at(4), text: "interrupted", model: "<synthetic>", usage: { input: 0 } }),
+  ]);
+  const paused = buildCaseFile("s-synthetic")!;
+  assert.equal(paused.meter.contextTokens, 402_000);
+  assert.equal(paused.meter.model, "claude-opus-5");
+  assert.equal(paused.meter.maxTokens, 1_000_000);
+  assert.ok(!paused.activity.some((a) => /context at 0 tokens/.test(a.title)));
+
+  appendFileSync(join(root, "transcripts", "s-synthetic.jsonl"), turn(5, 403_000) + "\n");
+  new Collector().ingest("s-synthetic", join(root, "transcripts", "s-synthetic.jsonl"));
+  const resumed = buildCaseFile("s-synthetic")!;
+  assert.equal(resumed.trajectory.totalTurns, 4);
+  assert.equal(resumed.trajectory.burnRatePerTurn, 1000, "no 0-to-full jump counted as growth");
 });
 
 // ---------- inclusion ----------

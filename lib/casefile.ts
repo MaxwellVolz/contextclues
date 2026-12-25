@@ -30,6 +30,20 @@ function parseExtra(row: EventRow): EventExtra {
   }
 }
 
+/**
+ * The usage of a real API request on the main chain, if this row records one. The CLI also
+ * writes "<synthetic>" assistant records (interruptions, API errors) with all-zero usage:
+ * no request was made, so they say nothing about the context.
+ */
+function requestUsage(row: EventRow, ex: EventExtra): EventExtra["usage"] {
+  if (!ex.usage || row.is_sidechain || ex.model?.startsWith("<")) return undefined;
+  return totalTokens(ex.usage) > 0 ? ex.usage : undefined;
+}
+
+function totalTokens(u: NonNullable<EventExtra["usage"]>): number {
+  return u.input + u.cacheRead + u.cacheCreation + u.output;
+}
+
 /** Higher-signal statuses sort (and win merges) first. */
 const STATUS_RANK: Record<ToolInfo["status"], number> = {
   used: 0,
@@ -141,13 +155,14 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
     const r = rows[i];
     const ex = extras[i];
     if (ex.compact) sawCompactionSinceLastTurn = true;
-    if (ex.usage && !r.is_sidechain) {
-      meterUsage = { line: r.line_no, ts: r.ts, u: ex.usage };
+    const usage = requestUsage(r, ex);
+    if (usage) {
+      meterUsage = { line: r.line_no, ts: r.ts, u: usage };
       turns.push({
         n: turns.length + 1,
         lineNo: r.line_no,
         ts: r.ts,
-        contextTokens: ex.usage.input + ex.usage.cacheRead + ex.usage.cacheCreation + ex.usage.output,
+        contextTokens: totalTokens(usage),
         afterCompaction: sawCompactionSinceLastTurn,
       });
       sawCompactionSinceLastTurn = false;
@@ -156,9 +171,7 @@ export function buildCaseFile(sessionId: string): CaseFile | null {
   }
   const model = session.model;
   const window = contextWindowForModel(model);
-  const contextTokens = meterUsage
-    ? meterUsage.u.input + meterUsage.u.cacheRead + meterUsage.u.cacheCreation + meterUsage.u.output
-    : null;
+  const contextTokens = meterUsage ? totalTokens(meterUsage.u) : null;
   // If observation contradicts the table, the table is wrong for this model: trust the
   // observation rather than report an impossible >100%.
   let maxTokensConfidence: Confidence = window.maxTokens == null ? "estimated" : "assumed";
@@ -461,8 +474,9 @@ function buildActivity(
           confidence: "observed",
         });
       }
-      if (ex.usage) {
-        const total = ex.usage.input + ex.usage.cacheRead + ex.usage.cacheCreation + ex.usage.output;
+      const usage = requestUsage(r, ex);
+      if (usage) {
+        const total = totalTokens(usage);
         out.push({
           id: `${id}:turn`,
           ts: r.ts,

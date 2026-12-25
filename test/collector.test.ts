@@ -147,6 +147,16 @@ test("the model id is captured from assistant records", () => {
   assert.equal(getDb().getSession("c-model")!.model, "claude-sonnet-5");
 });
 
+test("a subagent's model is not taken for the session's", () => {
+  const s = session("c-model-side");
+  writeTranscript(s.path, [
+    assistantLine({ uuid: "a1", ts: at(0), text: "hi", model: "claude-opus-5", usage: { input: 1 } }),
+    assistantLine({ uuid: "a2", ts: at(1), text: "sub", model: "claude-haiku-4-5", isSidechain: true, usage: { input: 1 } }),
+  ]);
+  s.ingest();
+  assert.equal(getDb().getSession("c-model-side")!.model, "claude-opus-5");
+});
+
 test("blank and malformed lines are skipped without derailing the rest", () => {
   const s = session("c-junk");
   writeFileSync(

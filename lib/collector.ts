@@ -186,7 +186,10 @@ export class Collector {
               db.setEventToolInfo(sessionId, ev.lineNo, tu.name, tu.file_path);
             }
           }
-          if (ev.extra.model) db.setSessionModel(sessionId, ev.extra.model);
+          // Subagents can run on another model, and "<synthetic>" is not a model at all.
+          if (ev.extra.model && !ev.isSidechain && !ev.extra.model.startsWith("<")) {
+            db.setSessionModel(sessionId, ev.extra.model);
+          }
         }
         db.setIngestState(sessionId, path, offset, lineNo);
         if (sawUpdate) this.bus.emit("update", sessionId);
