@@ -5,10 +5,40 @@ All notable changes to ContextClues are documented here. This project follows
 
 ## Unreleased
 
-- contextclues-transcript 0.2.0: `parseRecord`/`parseRecords` expose full record content (prompts, tool inputs, tool results) and `mungeCwd` names the project directory; `parseTranscriptLine` is unchanged.
+### Security
+
+- **More credential formats are redacted:** secret-named JSON keys in quotes, the same inside
+  a JSON-encoded tool input, passwords in URLs without a user (`redis://:pw@host`),
+  `Authorization: Basic` headers and Slack `xapp-` tokens. The URL of a fetch was stored
+  unredacted as the entry's file path; it is now redacted like the preview. The first start
+  after upgrading discards the index written by earlier versions, which may hold such values,
+  and rebuilds it from your transcripts.
+- The server refuses requests whose `Host` is not `localhost`, an IP address, or the name given
+  with `--host`. Until now a website could read the API by pointing its own domain at
+  127.0.0.1 (DNS rebinding).
+
+### Fixed
+
+- Sessions already running when ContextClues starts now update in real time, instead of on a
+  15 second poll.
+- The meter no longer drops to 0 after an interruption or API error (`<synthetic>` records),
+  and shows the compacted size right after a compaction.
+- An API request counts once. It was counted once per content block, which inflated the
+  request count and filled the activity feed with duplicates.
+- Summaries replaced by a later compaction no longer count as in context.
+- A session that was replaced in the same process is no longer shown as live, and the
+  dashboard follows the active one.
+- Recently closed sessions show their directory and last activity, and stay on the list.
+- A session with transcripts in two project directories no longer mixes them.
+- The CLI keeps running on machines without a browser opener, and stops its server
+  when it exits.
 
 ### Changed
 
+- Indexing a large transcript takes much less CPU, and long sessions refresh faster.
+- contextclues-transcript: events carry `cwd` and `extra.messageId`; `findTranscript` returns
+  the most recently modified match.
+- contextclues-transcript 0.2.0: `parseRecord`/`parseRecords` expose full record content (prompts, tool inputs, tool results) and `mungeCwd` names the project directory.
 - **The transcript parser is now its own package, `contextclues-transcript`,** living in
   `packages/transcript` of this repository and consumed by the app through an npm workspace
   link. `parseTranscriptLine`, session discovery (`readSessionRegistry`, `findTranscript`,
