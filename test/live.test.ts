@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { at, tempDir, userLine, writeFile, writeTranscript } from "./helpers.ts";
@@ -43,6 +43,21 @@ test("a process that moves to a new session leaves only that one live", () => {
   collector.refreshRegistry();
   assert.equal(getDb().getSession("l-after")!.live, 1);
   assert.equal(getDb().getSession("l-before")!.live, 0);
+});
+
+test("a closed session found only by its transcript is listed with its cwd and recency", () => {
+  const db = getDb();
+  for (let i = 0; i < 31; i++) {
+    db.upsertSession({ session_id: `l-older-${i}`, updated_at: 1000 + i, transcript_path: `/t/${i}` });
+    db.upsertSession({ session_id: `l-pathless-${i}`, updated_at: Date.now() });
+  }
+  const path = transcript("l-cold", [userLine("a", { uuid: "u1", ts: at(0), cwd: "/work/cold" })]);
+  new Collector().trackSession("l-cold", path);
+
+  const row = db.listSessions(30).find((s) => s.session_id === "l-cold");
+  assert.ok(row, "not pushed off the list by older or unusable rows");
+  assert.equal(row.cwd, "/work/cold");
+  assert.equal(row.updated_at, Math.round(statSync(path).mtimeMs));
 });
 
 test("a session already live at startup is watched, not just polled", async (t) => {

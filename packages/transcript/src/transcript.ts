@@ -44,6 +44,7 @@ export interface NormalizedEvent {
   lineNo: number;
   uuid: string | null;
   ts: string | null;
+  cwd: string | null;
   type: string;
   subtype: string | null;
   category: EvidenceCategory;
@@ -121,6 +122,7 @@ export function parseTranscriptLine(raw: string, lineNo: number): NormalizedEven
     lineNo,
     uuid: asString(rec.uuid),
     ts: asString(rec.timestamp),
+    cwd: asString(rec.cwd),
     type,
     subtype: asString(rec.subtype),
     category: "meta",

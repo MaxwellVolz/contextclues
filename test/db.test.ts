@@ -81,9 +81,10 @@ test("unknown sessions read back as undefined", () => {
 });
 
 test("sessions list live-first, then by recency", () => {
-  db.upsertSession({ session_id: "d-l1", live: 1, updated_at: 1000 });
-  db.upsertSession({ session_id: "d-l2", live: 1, updated_at: 5000 });
-  db.upsertSession({ session_id: "d-dead", live: 0, updated_at: 9000 });
+  db.upsertSession({ session_id: "d-l1", live: 1, updated_at: 1000, transcript_path: "/t/1" });
+  db.upsertSession({ session_id: "d-l2", live: 1, updated_at: 5000, transcript_path: "/t/2" });
+  db.upsertSession({ session_id: "d-dead", live: 0, updated_at: 9000, transcript_path: "/t/3" });
+  db.upsertSession({ session_id: "d-pathless", live: 1, updated_at: 9999 });
 
   const listed = db.listSessions(100).map((s) => s.session_id);
   assert.ok(listed.indexOf("d-l2") < listed.indexOf("d-l1"), "newer live session first");
@@ -92,6 +93,7 @@ test("sessions list live-first, then by recency", () => {
     "a live session outranks a more recent dead one",
   );
   assert.equal(db.listSessions(1).length, 1, "the limit is applied");
+  assert.ok(!listed.includes("d-pathless"), "nothing to show without a transcript");
 });
 
 test("re-inserting a line updates its content but keeps the resolved tool name", () => {

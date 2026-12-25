@@ -42,6 +42,7 @@ interface Common {
   uuid?: string;
   ts?: string;
   isSidechain?: boolean;
+  cwd?: string;
 }
 
 export function userLine(text: string, o: Common = {}): string {
@@ -49,6 +50,7 @@ export function userLine(text: string, o: Common = {}): string {
     type: "user",
     uuid: o.uuid,
     timestamp: o.ts,
+    cwd: o.cwd,
     isSidechain: o.isSidechain,
     message: { role: "user", content: text },
   });

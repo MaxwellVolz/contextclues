@@ -9,10 +9,12 @@ test("parse user prompt record", () => {
     type: "user",
     uuid: "u1",
     timestamp: "2026-08-24T18:00:00.000Z",
+    cwd: "/proj",
     message: { role: "user", content: "Build me a dashboard" },
   });
   const ev = parseTranscriptLine(line, 1)!;
   assert.equal(ev.category, "user_message");
+  assert.equal(ev.cwd, "/proj");
   assert.equal(ev.chars, "Build me a dashboard".length);
   assert.ok(ev.estTokens > 0);
 });

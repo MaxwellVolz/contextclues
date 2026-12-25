@@ -47,8 +47,9 @@ CREATE TABLE IF NOT EXISTS ingest_state (
  *
  *   1  previews and file paths written before the wider redaction rules
  *   2  assistant rows without the API message id
+ *   3  sessions known only from a transcript, without its cwd or last activity
  */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 export interface SessionRow {
   session_id: string;
@@ -186,6 +187,17 @@ class Db {
     this.stmt(`UPDATE sessions SET model = ? WHERE session_id = ?`).run(model, sessionId);
   }
 
+  /**
+   * What the transcript itself says about a session, for one the registry no longer (or
+   * never) lists. A cwd the registry supplied is kept.
+   */
+  noteTranscriptActivity(sessionId: string, cwd: string | null, updatedAt: number): void {
+    this.stmt(
+      `UPDATE sessions SET cwd = COALESCE(cwd, ?), updated_at = MAX(COALESCE(updated_at, 0), ?)
+       WHERE session_id = ?`,
+    ).run(cwd, updatedAt, sessionId);
+  }
+
   markSessionsNotLive(liveSessionIds: string[]): void {
     // Any session not in the list gets live=0. Matched by session id, not pid: one process
     // can move on to a new session, and a pid can be reused. The placeholder count varies
@@ -202,9 +214,11 @@ class Db {
       | undefined;
   }
 
+  /** Sessions with a transcript to show; the limit must not be spent on the others. */
   listSessions(limit = 30): SessionRow[] {
     return this.stmt(
-      `SELECT * FROM sessions ORDER BY live DESC, updated_at DESC LIMIT ?`,
+      `SELECT * FROM sessions WHERE transcript_path IS NOT NULL
+       ORDER BY live DESC, updated_at DESC LIMIT ?`,
     ).all(limit) as unknown as SessionRow[];
   }
 

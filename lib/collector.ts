@@ -141,7 +141,7 @@ export class Collector {
         return;
       }
       try {
-        const size = fstatSync(fd).size;
+        const { size, mtimeMs } = fstatSync(fd);
         if (size < offset) {
           // Truncated/rewritten (shouldn't happen for append-only logs) — re-ingest from scratch.
           db.resetSession(sessionId);
@@ -160,6 +160,7 @@ export class Collector {
         offset += Buffer.byteLength(text.slice(0, lastNewline + 1), "utf8");
 
         let sawUpdate = false;
+        let cwd: string | null = null;
         for (const line of complete.split("\n")) {
           if (!line.trim()) continue;
           lineNo += 1;
@@ -167,6 +168,7 @@ export class Collector {
           if (!ev) continue;
           db.insertEvent(sessionId, ev);
           sawUpdate = true;
+          cwd ??= ev.cwd;
 
           for (const tu of ev.toolUses) {
             db.upsertToolUse({
@@ -191,6 +193,7 @@ export class Collector {
             db.setSessionModel(sessionId, ev.extra.model);
           }
         }
+        db.noteTranscriptActivity(sessionId, cwd, Math.round(mtimeMs));
         db.setIngestState(sessionId, path, offset, lineNo);
         if (sawUpdate) this.bus.emit("update", sessionId);
       } finally {

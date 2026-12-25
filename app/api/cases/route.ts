@@ -12,7 +12,6 @@ export async function GET() {
   const counts = db.eventCounts();
   const cases = db
     .listSessions(30)
-    .filter((s) => s.transcript_path != null)
     .map((s) => ({
       sessionId: s.session_id,
       cwd: s.cwd,
