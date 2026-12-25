@@ -20,6 +20,7 @@ import { BUILTIN_TOOLS, readConfiguredSources } from "./toolsource.ts";
 import { deriveClues } from "./clues.ts";
 
 const EVIDENCE_CAP = 800;
+const ACTIVITY_CAP = 150;
 
 function parseExtra(row: EventRow): EventExtra {
   if (!row.extra) return {};
@@ -456,6 +457,7 @@ function buildToolRegistry(
   return { tools, configNotes: cfg.configNotes };
 }
 
+/** The newest ACTIVITY_CAP entries, newest first. Walks backwards so it can stop there. */
 function buildActivity(
   sessionId: string,
   rows: EventRow[],
@@ -470,24 +472,14 @@ function buildActivity(
     toolUseByLine.set(tu.line_no, arr);
   }
 
-  rows.forEach((r, i) => {
+  for (let i = rows.length - 1; i >= 0 && out.length < ACTIVITY_CAP; i--) {
+    const r = rows[i];
     const ex = extras[i];
     const id = `${sessionId}:${r.line_no}`;
-    if (r.is_sidechain) return;
+    if (r.is_sidechain) continue;
     if (r.category === "user_message") {
       out.push({ id, ts: r.ts, kind: "user_prompt", title: "User prompt", detail: r.preview.slice(0, 160), estTokens: r.est_tokens, confidence: "estimated" });
     } else if (r.category === "assistant_message") {
-      for (const tu of toolUseByLine.get(r.line_no) ?? []) {
-        out.push({
-          id: `${id}:${tu.tool_use_id}`,
-          ts: r.ts,
-          kind: tu.name === "Read" ? "file_read" : "tool_call",
-          title: tu.name === "Read" ? `Read ${tu.file_path ?? "file"}` : `${tu.name} invoked`,
-          detail: tu.input_preview,
-          estTokens: null,
-          confidence: "observed",
-        });
-      }
       const usage = requestUsage(r, ex);
       if (usage) {
         const total = totalTokens(usage);
@@ -498,6 +490,17 @@ function buildActivity(
           title: `Assistant turn — context at ${formatTokens(total)} tokens`,
           detail: r.preview.slice(0, 120),
           estTokens: total,
+          confidence: "observed",
+        });
+      }
+      for (const tu of (toolUseByLine.get(r.line_no) ?? []).reverse()) {
+        out.push({
+          id: `${id}:${tu.tool_use_id}`,
+          ts: r.ts,
+          kind: tu.name === "Read" ? "file_read" : "tool_call",
+          title: tu.name === "Read" ? `Read ${tu.file_path ?? "file"}` : `${tu.name} invoked`,
+          detail: tu.input_preview,
+          estTokens: null,
           confidence: "observed",
         });
       }
@@ -560,7 +563,8 @@ function buildActivity(
         confidence: "estimated",
       });
     }
-  });
+  }
 
-  return out.reverse().slice(0, 150);
+  // One row can add several entries, so the last one may overshoot.
+  return out.slice(0, ACTIVITY_CAP);
 }

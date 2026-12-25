@@ -365,6 +365,37 @@ test("activity is newest-first and separates file reads, tool calls and compacti
   assert.deepEqual([...times].sort((a, b) => b - a), times, "newest first");
 });
 
+test("activity order within a turn, and the cap at the newest 150", () => {
+  const lines = [
+    userLine("go", { uuid: "u0", ts: at(0) }),
+    assistantLine({
+      uuid: "a1",
+      ts: at(1),
+      text: "two calls",
+      model: "claude-opus-5",
+      usage: { input: 100 },
+      toolUses: [
+        { id: "toolu_o1", name: "Read", input: { file_path: "/a.ts" } },
+        { id: "toolu_o2", name: "Bash", input: { command: "ls" } },
+      ],
+    }),
+  ];
+  ingest("s-order", lines);
+  assert.deepEqual(
+    buildCaseFile("s-order")!.activity.map((a) => a.id.slice("s-order:".length)),
+    ["2:turn", "2:toolu_o2", "2:toolu_o1", "1"],
+    "newest first: the turn total, then its calls from last to first",
+  );
+
+  // 149 newer prompts leave room for exactly one entry of the turn.
+  for (let i = 0; i < 149; i++) lines.push(userLine(`msg ${i}`, { uuid: `m${i}`, ts: at(2 + i) }));
+  ingest("s-order-cap", lines.map((l) => l.replaceAll("toolu_o", "toolu_c")));
+  const ids = buildCaseFile("s-order-cap")!.activity.map((a) => a.id.slice("s-order-cap:".length));
+  assert.equal(ids.length, 150);
+  assert.equal(ids[0], "151");
+  assert.equal(ids.at(-1), "2:turn");
+});
+
 // ---------- evidence cap ----------
 
 test("very long sessions transport the newest window and say how much was cut", () => {
